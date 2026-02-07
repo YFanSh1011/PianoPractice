@@ -16,19 +16,42 @@ struct MusicPiece: Identifiable {
     let id = UUID()
     let composer: String
     let title: String
+    let key: String
+    let lastPracticed: Date
+    var isFocus: Bool = false
 
     var fullTitle: String {
         "\(composer) — \(title)"
+    }
+
+    var lastPracticedText: String {
+        let calendar = Calendar.current
+        let now = Date()
+        let components = calendar.dateComponents([.day], from: lastPracticed, to: now)
+
+        if let days = components.day {
+            switch days {
+            case 0: return "Today"
+            case 1: return "Yesterday"
+            case 2...6: return "\(days) days ago"
+            case 7...13: return "Last week"
+            case 14...20: return "2 weeks ago"
+            case 21...27: return "3 weeks ago"
+            default: return "A while ago"
+            }
+        }
+        return "Recently"
+    }
+
+    var metadata: String {
+        "\(key) · \(lastPracticedText)"
     }
 }
 
 // MARK: - Mock Data
 extension PracticeSession {
     static let mock = PracticeSession(
-        piece: MusicPiece(
-            composer: "Chopin",
-            title: "Nocturne Op.9 No.2"
-        ),
+        piece: .chopinNocturne,
         barsRange: "Bars 12–14",
         tempo: 72,
         reason: "Continue from yesterday",
@@ -41,7 +64,9 @@ extension PracticeSession {
         PracticeSession(
             piece: MusicPiece(
                 composer: "Bach",
-                title: "Prelude in C Major"
+                title: "Prelude in C Major",
+                key: "C major",
+                lastPracticed: Calendar.current.date(byAdding: .day, value: -5, to: Date())!
             ),
             barsRange: "Bars 1–8",
             tempo: 60,
@@ -50,15 +75,58 @@ extension PracticeSession {
             segmentCount: 2
         ),
         PracticeSession(
-            piece: MusicPiece(
-                composer: "Debussy",
-                title: "Clair de Lune"
-            ),
+            piece: .debussyClairDeLune,
             barsRange: "Bars 27–35",
             tempo: 48,
             reason: "Challenging section",
             estimatedDuration: "~25 minutes",
             segmentCount: 4
         )
+    ]
+}
+
+extension MusicPiece {
+    static let chopinNocturne = MusicPiece(
+        composer: "Chopin",
+        title: "Nocturne Op.9 No.2",
+        key: "E♭ major",
+        lastPracticed: Calendar.current.date(byAdding: .day, value: -1, to: Date())!,
+        isFocus: true
+    )
+
+    static let bachInvention = MusicPiece(
+        composer: "Bach",
+        title: "Invention No.8",
+        key: "F major",
+        lastPracticed: Calendar.current.date(byAdding: .day, value: -3, to: Date())!
+    )
+
+    static let debussyClairDeLune = MusicPiece(
+        composer: "Debussy",
+        title: "Clair de Lune",
+        key: "D♭ major",
+        lastPracticed: Calendar.current.date(byAdding: .day, value: -7, to: Date())!
+    )
+
+    static let beethovenSonata = MusicPiece(
+        composer: "Beethoven",
+        title: "Sonata No.14 (1st mvt)",
+        key: "C♯ minor",
+        lastPracticed: Calendar.current.date(byAdding: .day, value: -14, to: Date())!
+    )
+
+    static let satieGymnopedie = MusicPiece(
+        composer: "Satie",
+        title: "Gymnopédie No.1",
+        key: "D major",
+        lastPracticed: Calendar.current.date(byAdding: .day, value: -21, to: Date())!
+    )
+
+    static let libraryPieces: [MusicPiece] = [
+        .chopinNocturne,
+        .bachInvention,
+        .debussyClairDeLune,
+        .beethovenSonata,
+        .satieGymnopedie
     ]
 }

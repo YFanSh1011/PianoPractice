@@ -10,6 +10,7 @@ class DataManager: ObservableObject {
     @Published var pieceProgress: [UUID: PieceProgress] = [:]
     @Published var savedSessions: [UUID: PracticeSession] = [:]
     @Published var barProgress: [UUID: [Int: BarProgress]] = [:]
+    @Published var savedSelections: [UUID: [SavedSelection]] = [:]
 
     private let userDefaults = UserDefaults.standard
 
@@ -20,6 +21,7 @@ class DataManager: ObservableObject {
         static let pieceProgress = "piece_progress"
         static let savedSessions = "saved_sessions"
         static let barProgress = "bar_progress"
+        static let savedSelections = "saved_selections"
     }
 
     private init() {
@@ -34,6 +36,7 @@ class DataManager: ObservableObject {
         loadPieceProgress()
         loadSavedSessions()
         loadBarProgress()
+        loadSavedSelections()
     }
 
     private func loadPieces() {
@@ -85,6 +88,19 @@ class DataManager: ObservableObject {
         }
     }
 
+    private func loadSavedSelections() {
+        if let data = userDefaults.data(forKey: Keys.savedSelections),
+           let decoded = try? JSONDecoder().decode([UUID: [SavedSelection]].self, from: data) {
+            savedSelections = decoded
+        } else {
+            // First launch - initialize with mock selections for Chopin piece
+            savedSelections = [
+                SavedSelection.chopinNocturneId: SavedSelection.mockSelections
+            ]
+            saveSavedSelections()
+        }
+    }
+
     // MARK: - Saving
 
     func savePieces() {
@@ -114,6 +130,12 @@ class DataManager: ObservableObject {
     func saveBarProgress() {
         if let encoded = try? JSONEncoder().encode(barProgress) {
             userDefaults.set(encoded, forKey: Keys.barProgress)
+        }
+    }
+
+    func saveSavedSelections() {
+        if let encoded = try? JSONEncoder().encode(savedSelections) {
+            userDefaults.set(encoded, forKey: Keys.savedSelections)
         }
     }
 
@@ -263,5 +285,39 @@ class DataManager: ObservableObject {
     func clearSession(for pieceId: UUID) {
         savedSessions.removeValue(forKey: pieceId)
         saveSavedSessions()
+    }
+
+    // MARK: - Saved Selection Operations
+
+    func getSavedSelections(for pieceId: UUID) -> [SavedSelection] {
+        return savedSelections[pieceId] ?? []
+    }
+
+    func addSavedSelection(_ selection: SavedSelection) {
+        if savedSelections[selection.pieceId] == nil {
+            savedSelections[selection.pieceId] = []
+        }
+        savedSelections[selection.pieceId]?.append(selection)
+        saveSavedSelections()
+    }
+
+    func updateSavedSelection(_ selection: SavedSelection) {
+        if var selections = savedSelections[selection.pieceId],
+           let index = selections.firstIndex(where: { $0.id == selection.id }) {
+            selections[index] = selection
+            savedSelections[selection.pieceId] = selections
+            saveSavedSelections()
+        }
+    }
+
+    func deleteSavedSelection(_ selection: SavedSelection) {
+        savedSelections[selection.pieceId]?.removeAll { $0.id == selection.id }
+        saveSavedSelections()
+    }
+
+    func markSelectionAsUsed(_ selection: SavedSelection) {
+        var updatedSelection = selection
+        updatedSelection.lastUsed = Date()
+        updateSavedSelection(updatedSelection)
     }
 }

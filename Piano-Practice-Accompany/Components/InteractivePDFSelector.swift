@@ -12,6 +12,7 @@ class InteractivePDFView: PDFViewWithAnnotation {
     override init(pdfURL: URL) {
         super.init(pdfURL: pdfURL)
         setupGestureRecognizer()
+        disableScrolling()
     }
 
     required init?(coder: NSCoder) {
@@ -21,7 +22,63 @@ class InteractivePDFView: PDFViewWithAnnotation {
     private func setupGestureRecognizer() {
         let panGesture = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
         panGesture.maximumNumberOfTouches = 1
+        panGesture.delegate = self
         addGestureRecognizer(panGesture)
+    }
+
+    private func disableScrolling() {
+        // Disable scrolling by finding and disabling scroll views
+        for subview in subviews {
+            if let scrollView = subview as? UIScrollView {
+                scrollView.isScrollEnabled = false
+            }
+        }
+    }
+
+    // Allow pan gesture to work simultaneously with zoom gestures only
+    override func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        // Allow simultaneous recognition with pinch (zoom) gestures
+        return otherGestureRecognizer is UIPinchGestureRecognizer
+    }
+
+    func goToNextPage() {
+        guard let currentPage = self.currentPage,
+              let document = self.document else {
+            return
+        }
+        let currentIndex = document.index(for: currentPage)
+        guard currentIndex < document.pageCount - 1 else {
+            return
+        }
+        if let nextPage = document.page(at: currentIndex + 1) {
+            self.go(to: nextPage)
+        }
+    }
+
+    func goToPreviousPage() {
+        guard let currentPage = self.currentPage,
+              let document = self.document else {
+            return
+        }
+        let currentIndex = document.index(for: currentPage)
+        guard currentIndex > 0 else {
+            return
+        }
+        if let prevPage = document.page(at: currentIndex - 1) {
+            self.go(to: prevPage)
+        }
+    }
+
+    var currentPageNumber: Int {
+        guard let currentPage = self.currentPage,
+              let document = self.document else {
+            return 1
+        }
+        return (document.index(for: currentPage) ?? 0) + 1
+    }
+
+    var totalPages: Int {
+        return self.document?.pageCount ?? 0
     }
 
     @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
@@ -106,7 +163,7 @@ class InteractivePDFView: PDFViewWithAnnotation {
     }
 }
 
-/// Interactive PDF viewer that allows users to select bars by dragging
+/// Interactive PDF viewer that allows users to select bars by dragging (legacy - kept for compatibility)
 struct InteractivePDFSelector: UIViewRepresentable {
     let pdfURL: URL
     @Binding var selection: BarSelection?
@@ -119,6 +176,11 @@ struct InteractivePDFSelector: UIViewRepresentable {
         pdfView.displayDirection = .horizontal
         pdfView.backgroundColor = .white
         pdfView.isSelectionMode = isSelectionMode
+
+        // Enable zoom and user interaction
+        pdfView.isUserInteractionEnabled = true
+        pdfView.minScaleFactor = pdfView.scaleFactorForSizeToFit
+        pdfView.maxScaleFactor = 4.0
 
         pdfView.setBarSelection(selection)
         pdfView.onSelectionChanged = { newSelection in

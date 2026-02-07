@@ -8,6 +8,9 @@ struct BarSelectionView: View {
     var onConfirm: () -> Void
     var onCancel: () -> Void
 
+    @State private var currentPage: Int = 1
+    @State private var totalPages: Int = 1
+
     var body: some View {
         VStack(spacing: 0) {
             // Header
@@ -69,13 +72,16 @@ struct BarSelectionView: View {
             .frame(maxWidth: .infinity)
             .background(DesignTokens.Colors.bgSurface)
 
-            // Interactive PDF
-            InteractivePDFSelector(
-                pdfURL: pdfURL,
-                selection: $selection,
-                isSelectionMode: true
-            )
-            .padding(40)
+            // Interactive PDF with page navigation
+            ZStack {
+                PDFSelectorWithNavigation(
+                    pdfURL: pdfURL,
+                    selection: $selection,
+                    currentPage: $currentPage,
+                    totalPages: $totalPages
+                )
+                .padding(40)
+            }
             .background(DesignTokens.Colors.bgSurface)
 
             // Quick actions
@@ -106,6 +112,137 @@ struct BarSelectionView: View {
             .background(DesignTokens.Colors.bgPrimary)
         }
         .background(DesignTokens.Colors.bgPrimary)
+    }
+}
+
+/// Wrapper that adds page navigation to the PDF selector
+struct PDFSelectorWithNavigation: View {
+    let pdfURL: URL
+    @Binding var selection: BarSelection?
+    @Binding var currentPage: Int
+    @Binding var totalPages: Int
+
+    @State private var pdfView: InteractivePDFView?
+
+    var body: some View {
+        ZStack {
+            InteractivePDFSelectorWrapper(
+                pdfURL: pdfURL,
+                selection: $selection,
+                currentPage: $currentPage,
+                totalPages: $totalPages,
+                pdfView: $pdfView
+            )
+
+            // Page navigation arrows
+            HStack {
+                // Previous page button
+                if currentPage > 1 {
+                    Button(action: {
+                        pdfView?.goToPreviousPage()
+                    }) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 32, weight: .light))
+                            .foregroundColor(DesignTokens.Colors.textSecondary)
+                            .frame(width: 64, height: 120)
+                            .background(DesignTokens.Colors.bgPrimary.opacity(0.9))
+                            .cornerRadius(DesignTokens.Radius.md)
+                            .shadow(color: Color.black.opacity(0.1), radius: 8, x: 0, y: 2)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.leading, 20)
+                }
+
+                Spacer()
+
+                // Next page button
+                if currentPage < totalPages {
+                    Button(action: {
+                        pdfView?.goToNextPage()
+                    }) {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 32, weight: .light))
+                            .foregroundColor(DesignTokens.Colors.textSecondary)
+                            .frame(width: 64, height: 120)
+                            .background(DesignTokens.Colors.bgPrimary.opacity(0.9))
+                            .cornerRadius(DesignTokens.Radius.md)
+                            .shadow(color: Color.black.opacity(0.1), radius: 8, x: 0, y: 2)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, 20)
+                }
+            }
+
+            // Page indicator at bottom
+            VStack {
+                Spacer()
+                if totalPages > 1 {
+                    Text("Page \(currentPage) of \(totalPages)")
+                        .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                        .foregroundColor(DesignTokens.Colors.textMuted)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(DesignTokens.Colors.bgPrimary.opacity(0.9))
+                        .cornerRadius(DesignTokens.Radius.sm)
+                        .padding(.bottom, 20)
+                }
+            }
+        }
+    }
+}
+
+/// UIViewRepresentable wrapper to capture PDF view reference
+struct InteractivePDFSelectorWrapper: UIViewRepresentable {
+    let pdfURL: URL
+    @Binding var selection: BarSelection?
+    @Binding var currentPage: Int
+    @Binding var totalPages: Int
+    @Binding var pdfView: InteractivePDFView?
+
+    func makeUIView(context: Context) -> InteractivePDFView {
+        let pdfView = InteractivePDFView(pdfURL: pdfURL)
+        pdfView.autoScales = true
+        pdfView.displayMode = .singlePage
+        pdfView.displayDirection = .horizontal
+        pdfView.backgroundColor = .white
+        pdfView.isSelectionMode = true
+
+        // Enable zoom and user interaction
+        pdfView.isUserInteractionEnabled = true
+        pdfView.minScaleFactor = pdfView.scaleFactorForSizeToFit
+        pdfView.maxScaleFactor = 4.0
+
+        pdfView.setBarSelection(selection)
+        pdfView.onSelectionChanged = { newSelection in
+            selection = newSelection
+        }
+
+        DispatchQueue.main.async {
+            self.pdfView = pdfView
+        }
+
+        return pdfView
+    }
+
+    func updateUIView(_ pdfView: InteractivePDFView, context: Context) {
+        if context.coordinator.previousSelection != selection {
+            pdfView.setBarSelection(selection)
+            context.coordinator.previousSelection = selection
+        }
+
+        // Update page info
+        DispatchQueue.main.async {
+            currentPage = pdfView.currentPageNumber
+            totalPages = pdfView.totalPages
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    class Coordinator {
+        var previousSelection: BarSelection?
     }
 }
 

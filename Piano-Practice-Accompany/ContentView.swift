@@ -13,6 +13,7 @@ enum AppScreen {
     case pieceSetup
     case pieceProgress
     case planner
+    case savedSelections
     case barSelection
     case practice
 }
@@ -122,11 +123,39 @@ struct ContentView: View {
                     session: currentSession,
                     onStartSession: { duration in
                         selectedDuration = duration
-                        tempBarSelection = currentSession.barSelection
-                        currentScreen = .barSelection
+                        currentScreen = .savedSelections
                     },
                     onBack: {
                         currentScreen = .launch
+                    }
+                )
+
+            case .savedSelections:
+                SavedSelectionsView(
+                    dataManager: dataManager,
+                    piece: currentSession.piece,
+                    onLoad: { selection in
+                        // Load the saved selection and go directly to practice
+                        tempBarSelection = selection.barSelection
+                        currentSession = PracticeSession(
+                            piece: currentSession.piece,
+                            barsRange: selection.barsRangeText,
+                            tempo: currentSession.tempo,
+                            reason: currentSession.reason,
+                            estimatedDuration: "~\(selectedDuration) minutes",
+                            segmentCount: currentSession.segmentCount,
+                            barSelection: selection.barSelection,
+                            segments: currentSession.segments
+                        )
+                        currentScreen = .practice
+                    },
+                    onNewSelection: {
+                        // Go to bar selection screen to create new selection
+                        tempBarSelection = nil
+                        currentScreen = .barSelection
+                    },
+                    onBack: {
+                        currentScreen = .planner
                     }
                 )
 
@@ -137,21 +166,33 @@ struct ContentView: View {
                         pieceTitle: currentSession.piece.fullTitle,
                         selection: $tempBarSelection,
                         onConfirm: {
-                            // Save the selection to the session
-                            currentSession = PracticeSession(
-                                piece: currentSession.piece,
-                                barsRange: currentSession.barsRange,
-                                tempo: currentSession.tempo,
-                                reason: currentSession.reason,
-                                estimatedDuration: "~\(selectedDuration) minutes",
-                                segmentCount: currentSession.segmentCount,
-                                barSelection: tempBarSelection,
-                                segments: currentSession.segments
-                            )
+                            // Save the new selection if one was created
+                            if let barSelection = tempBarSelection {
+                                // Create a default name for the selection
+                                let selectionName = "Selection \(dataManager.getSavedSelections(for: currentSession.piece.id).count + 1)"
+                                let newSelection = SavedSelection(
+                                    pieceId: currentSession.piece.id,
+                                    name: selectionName,
+                                    barSelection: barSelection
+                                )
+                                dataManager.addSavedSelection(newSelection)
+
+                                // Save the selection to the session
+                                currentSession = PracticeSession(
+                                    piece: currentSession.piece,
+                                    barsRange: currentSession.barsRange,
+                                    tempo: currentSession.tempo,
+                                    reason: currentSession.reason,
+                                    estimatedDuration: "~\(selectedDuration) minutes",
+                                    segmentCount: currentSession.segmentCount,
+                                    barSelection: barSelection,
+                                    segments: currentSession.segments
+                                )
+                            }
                             currentScreen = .practice
                         },
                         onCancel: {
-                            currentScreen = .planner
+                            currentScreen = .savedSelections
                         }
                     )
                 }

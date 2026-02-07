@@ -8,6 +8,7 @@ struct SavedSelectionsView: View {
 
     var onLoad: (SavedSelection) -> Void = { _ in }
     var onNewSelection: () -> Void = {}
+    var onManage: () -> Void = {}
     var onBack: () -> Void = {}
 
     var savedSelections: [SavedSelection] {
@@ -108,6 +109,19 @@ struct SavedSelectionsView: View {
                             )
                     }
                     .buttonStyle(.plain)
+
+                    // Manage button
+                    Button(action: onManage) {
+                        Text("Manage Selections")
+                            .font(.custom(DesignTokens.Typography.fontInterface, size: 15))
+                            .foregroundColor(DesignTokens.Colors.textSecondary)
+                            .frame(width: 200, height: 44)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                                    .strokeBorder(DesignTokens.Colors.borderDefault, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 Spacer()
@@ -179,6 +193,9 @@ struct SavedSelectionItemView: View {
         },
         onNewSelection: {
             print("New selection")
+        },
+        onManage: {
+            print("Manage")
         },
         onBack: {
             print("Back")

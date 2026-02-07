@@ -52,8 +52,9 @@ struct MusicPiece: Identifiable, Codable {
     var isFocus: Bool
     var totalBars: Int?
     var targetBPM: Int?
+    var pdfFileName: String?
 
-    init(id: UUID = UUID(), composer: String, title: String, key: String, lastPracticed: Date, isFocus: Bool = false, totalBars: Int? = nil, targetBPM: Int? = nil) {
+    init(id: UUID = UUID(), composer: String, title: String, key: String, lastPracticed: Date, isFocus: Bool = false, totalBars: Int? = nil, targetBPM: Int? = nil, pdfFileName: String? = nil) {
         self.id = id
         self.composer = composer
         self.title = title
@@ -62,6 +63,7 @@ struct MusicPiece: Identifiable, Codable {
         self.isFocus = isFocus
         self.totalBars = totalBars
         self.targetBPM = targetBPM
+        self.pdfFileName = pdfFileName
     }
 
     var fullTitle: String {

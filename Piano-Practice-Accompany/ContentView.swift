@@ -14,8 +14,12 @@ enum AppScreen {
     case pieceProgress
     case planner
     case savedSelections
+    case manageSelections
     case barSelection
     case practice
+    case multiSegmentPractice
+    case practiceSummary
+    case pdfAssignment
 }
 
 struct ContentView: View {
@@ -24,6 +28,9 @@ struct ContentView: View {
     @State private var currentSession: PracticeSession = .mock
     @State private var tempBarSelection: BarSelection?
     @State private var selectedDuration: Int = 30
+    @State private var practiceOutcome: String = "Clean"
+    @State private var repetitionsCompleted: Int = 6
+    @State private var finalTempo: Int = 72
 
     var body: some View {
         Group {
@@ -88,7 +95,7 @@ struct ContentView: View {
                             segmentCount: 0,
                             segments: []
                         )
-                        currentScreen = .pieceSetup
+                        currentScreen = .pdfAssignment
                     }
                 )
 
@@ -154,6 +161,9 @@ struct ContentView: View {
                         tempBarSelection = nil
                         currentScreen = .barSelection
                     },
+                    onManage: {
+                        currentScreen = .manageSelections
+                    },
                     onBack: {
                         currentScreen = .planner
                     }
@@ -207,7 +217,7 @@ struct ContentView: View {
                             currentScreen = .launch
                         },
                         onComplete: {
-                            currentScreen = .launch
+                            currentScreen = .practiceSummary
                         }
                     )
                 } else {
@@ -221,6 +231,63 @@ struct ContentView: View {
                         }
                     }
                 }
+
+            case .manageSelections:
+                ManageSelectionsView(
+                    dataManager: dataManager,
+                    piece: currentSession.piece,
+                    onDone: {
+                        currentScreen = .savedSelections
+                    },
+                    onBack: {
+                        currentScreen = .savedSelections
+                    }
+                )
+
+            case .practiceSummary:
+                PracticeSummaryView(
+                    session: currentSession,
+                    outcome: practiceOutcome,
+                    repetitionsCompleted: repetitionsCompleted,
+                    tempo: finalTempo,
+                    onViewProgress: {
+                        currentScreen = .pieceProgress
+                    },
+                    onDone: {
+                        currentScreen = .launch
+                    }
+                )
+
+            case .multiSegmentPractice:
+                if let pdfURL = Bundle.main.url(forResource: "To Where She Flies - Columbina Trailer - HoyoMix", withExtension: "pdf") {
+                    MultiSegmentPracticeView(
+                        dataManager: dataManager,
+                        session: currentSession,
+                        pdfURL: pdfURL,
+                        onExit: {
+                            currentScreen = .launch
+                        },
+                        onComplete: {
+                            currentScreen = .practiceSummary
+                        }
+                    )
+                }
+
+            case .pdfAssignment:
+                PDFAssignmentView(
+                    dataManager: dataManager,
+                    piece: currentSession.piece,
+                    onSave: { fileName in
+                        // Update piece with new PDF
+                        var updatedPiece = currentSession.piece
+                        updatedPiece.pdfFileName = fileName
+                        dataManager.updatePiece(updatedPiece)
+                        currentScreen = .library
+                    },
+                    onCancel: {
+                        currentScreen = .library
+                    }
+                )
             }
         }
     }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Represents practice progress states
-enum ProgressState: String, CaseIterable {
+enum ProgressState: String, CaseIterable, Codable {
     case new = "New"
     case learning = "Learning"
     case stable = "Stable"
@@ -9,12 +9,22 @@ enum ProgressState: String, CaseIterable {
 }
 
 /// Represents a practice log entry
-struct PracticeLogEntry: Identifiable {
-    let id = UUID()
+struct PracticeLogEntry: Identifiable, Codable {
+    let id: UUID
+    let pieceId: UUID
     let date: Date
     let barsRange: String
     let tempo: Int
     let outcome: String // "Clean", "Mixed", "Fail"
+
+    init(id: UUID = UUID(), pieceId: UUID, date: Date, barsRange: String, tempo: Int, outcome: String) {
+        self.id = id
+        self.pieceId = pieceId
+        self.date = date
+        self.barsRange = barsRange
+        self.tempo = tempo
+        self.outcome = outcome
+    }
 
     var dateText: String {
         let calendar = Calendar.current
@@ -35,21 +45,36 @@ struct PracticeLogEntry: Identifiable {
 }
 
 /// Represents piece progress statistics
-struct PieceProgress {
+struct PieceProgress: Codable {
+    let pieceId: UUID
     let totalBars: Int
-    let newBars: Int
-    let learningBars: Int
-    let stableBars: Int
-    let masteredBars: Int
+    var newBars: Int
+    var learningBars: Int
+    var stableBars: Int
+    var masteredBars: Int
 
     var summaryText: String {
         "\(totalBars) bars total"
+    }
+
+    init(pieceId: UUID, totalBars: Int, newBars: Int = 0, learningBars: Int = 0, stableBars: Int = 0, masteredBars: Int = 0) {
+        self.pieceId = pieceId
+        self.totalBars = totalBars
+        self.newBars = newBars
+        self.learningBars = learningBars
+        self.stableBars = stableBars
+        self.masteredBars = masteredBars
     }
 }
 
 // MARK: - Mock Data
 extension PracticeLogEntry {
+    // Note: pieceId references MusicPiece.chopinNocturne.id which needs to be consistent
+    // For mock data, we'll use a hardcoded UUID
+    private static let chopinNocturneId = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+
     static let mock1 = PracticeLogEntry(
+        pieceId: chopinNocturneId,
         date: Date(),
         barsRange: "Bars 12–14",
         tempo: 68,
@@ -57,6 +82,7 @@ extension PracticeLogEntry {
     )
 
     static let mock2 = PracticeLogEntry(
+        pieceId: chopinNocturneId,
         date: Date(),
         barsRange: "Bars 28–32",
         tempo: 60,
@@ -64,6 +90,7 @@ extension PracticeLogEntry {
     )
 
     static let mock3 = PracticeLogEntry(
+        pieceId: chopinNocturneId,
         date: Calendar.current.date(byAdding: .day, value: -1, to: Date())!,
         barsRange: "Bars 4–6",
         tempo: 72,
@@ -74,7 +101,10 @@ extension PracticeLogEntry {
 }
 
 extension PieceProgress {
+    private static let chopinNocturneId = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+
     static let chopinProgress = PieceProgress(
+        pieceId: chopinNocturneId,
         totalBars: 64,
         newBars: 18,
         learningBars: 22,

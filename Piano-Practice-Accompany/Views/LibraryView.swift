@@ -2,14 +2,25 @@ import SwiftUI
 
 /// Library screen showing all music pieces
 struct LibraryView: View {
-    @State private var pieces: [MusicPiece] = MusicPiece.libraryPieces
-    @State private var selectedPiece: MusicPiece? = MusicPiece.chopinNocturne
+    @ObservedObject var dataManager: DataManager
+    @State private var selectedPiece: MusicPiece?
     var onClose: () -> Void = {}
     var onImport: () -> Void = {}
     var onOpen: (MusicPiece) -> Void = { _ in }
     var onSetFocus: (MusicPiece) -> Void = { _ in }
     var onViewProgress: (MusicPiece) -> Void = { _ in }
     var onEditSetup: (MusicPiece) -> Void = { _ in }
+
+    init(dataManager: DataManager, onClose: @escaping () -> Void = {}, onImport: @escaping () -> Void = {}, onOpen: @escaping (MusicPiece) -> Void = { _ in }, onSetFocus: @escaping (MusicPiece) -> Void = { _ in }, onViewProgress: @escaping (MusicPiece) -> Void = { _ in }, onEditSetup: @escaping (MusicPiece) -> Void = { _ in }) {
+        self.dataManager = dataManager
+        self.onClose = onClose
+        self.onImport = onImport
+        self.onOpen = onOpen
+        self.onSetFocus = onSetFocus
+        self.onViewProgress = onViewProgress
+        self.onEditSetup = onEditSetup
+        _selectedPiece = State(initialValue: dataManager.pieces.first)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -54,7 +65,7 @@ struct LibraryView: View {
             HStack(spacing: 48) {
                 // Piece list
                 VStack(spacing: 2) {
-                    ForEach(pieces) { piece in
+                    ForEach(dataManager.pieces) { piece in
                         LibraryItemView(
                             piece: piece,
                             isSelected: selectedPiece?.id == piece.id
@@ -139,6 +150,7 @@ struct LibraryView: View {
 
 #Preview {
     LibraryView(
+        dataManager: DataManager.shared,
         onClose: {
             print("Close tapped")
         },

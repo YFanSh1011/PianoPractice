@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Practice page with PDF viewer and controls
 struct PracticeView: View {
+    @ObservedObject var dataManager: DataManager
     let session: PracticeSession
     let pdfURL: URL
 
@@ -13,7 +14,8 @@ struct PracticeView: View {
     var onExit: () -> Void = {}
     var onComplete: () -> Void = {}
 
-    init(session: PracticeSession, pdfURL: URL, onExit: @escaping () -> Void = {}, onComplete: @escaping () -> Void = {}) {
+    init(dataManager: DataManager, session: PracticeSession, pdfURL: URL, onExit: @escaping () -> Void = {}, onComplete: @escaping () -> Void = {}) {
+        self.dataManager = dataManager
         self.session = session
         self.pdfURL = pdfURL
         self.onExit = onExit
@@ -191,7 +193,58 @@ struct PracticeView: View {
     }
 
     private func handleOutcome(_ outcome: RepetitionOutcome) {
-        // Handle the final outcome
+        // Convert RepetitionOutcome to outcome string
+        let outcomeString: String
+        switch outcome {
+        case .clean:
+            outcomeString = "Clean"
+        case .mixed:
+            outcomeString = "Mixed"
+        case .fail:
+            outcomeString = "Fail"
+        default:
+            outcomeString = "Mixed"
+        }
+
+        // Create practice log entry
+        let logEntry = PracticeLogEntry(
+            pieceId: session.piece.id,
+            date: Date(),
+            barsRange: session.barsRange,
+            tempo: currentTempo,
+            outcome: outcomeString
+        )
+        dataManager.addPracticeLog(logEntry)
+
+        // Update bar progress
+        let practicedbars = ProgressTracker.parseBarsRange(session.barsRange)
+        var currentBarProgress = dataManager.getBarProgress(for: session.piece.id)
+
+        for barNum in practicedbars {
+            if let existingBar = currentBarProgress[barNum] {
+                currentBarProgress[barNum] = ProgressTracker.updateBarProgress(
+                    bar: existingBar,
+                    outcome: outcomeString
+                )
+            } else {
+                // Initialize bar if not found
+                let newBar = BarProgress(
+                    barNumber: barNum,
+                    state: .new,
+                    practiceCount: 0,
+                    lastPracticed: nil,
+                    successfulReps: 0,
+                    totalReps: 0
+                )
+                currentBarProgress[barNum] = ProgressTracker.updateBarProgress(
+                    bar: newBar,
+                    outcome: outcomeString
+                )
+            }
+        }
+
+        dataManager.updateBarProgress(for: session.piece.id, bars: currentBarProgress)
+
         onComplete()
     }
 }
@@ -297,6 +350,7 @@ struct OutcomeButtonLarge: View {
 #Preview("Practice State") {
     if let pdfURL = Bundle.main.url(forResource: "To Where She Flies - Columbina Trailer - HoyoMix", withExtension: "pdf") {
         PracticeView(
+            dataManager: DataManager.shared,
             session: .mock,
             pdfURL: pdfURL,
             onExit: { print("Exit") },

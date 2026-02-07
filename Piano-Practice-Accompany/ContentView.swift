@@ -18,6 +18,7 @@ enum AppScreen {
 }
 
 struct ContentView: View {
+    @StateObject private var dataManager = DataManager.shared
     @State private var currentScreen: AppScreen = .launch
     @State private var currentSession: PracticeSession = .mock
     @State private var tempBarSelection: BarSelection?
@@ -39,6 +40,7 @@ struct ContentView: View {
 
             case .library:
                 LibraryView(
+                    dataManager: dataManager,
                     onClose: {
                         currentScreen = .launch
                     },
@@ -61,8 +63,7 @@ struct ContentView: View {
                         currentScreen = .planner
                     },
                     onSetFocus: { piece in
-                        print("Set focus: \(piece.fullTitle)")
-                        // TODO: Update piece focus status
+                        dataManager.setFocusPiece(piece)
                     },
                     onViewProgress: { piece in
                         currentSession = PracticeSession(
@@ -94,7 +95,11 @@ struct ContentView: View {
                 PieceSetupView(
                     piece: currentSession.piece,
                     onSave: { totalBars, targetBPM in
-                        print("Saved: \(totalBars) bars, target: \(targetBPM?.description ?? "none")")
+                        dataManager.updatePieceSetup(
+                            pieceId: currentSession.piece.id,
+                            totalBars: totalBars,
+                            targetBPM: targetBPM
+                        )
                         currentScreen = .library
                     },
                     onCancel: {
@@ -105,8 +110,8 @@ struct ContentView: View {
             case .pieceProgress:
                 PieceProgressView(
                     piece: currentSession.piece,
-                    progress: .chopinProgress,
-                    logEntries: PracticeLogEntry.mockEntries,
+                    progress: dataManager.getProgress(for: currentSession.piece.id) ?? PieceProgress(pieceId: currentSession.piece.id, totalBars: currentSession.piece.totalBars ?? 0),
+                    logEntries: dataManager.getLogsForPiece(currentSession.piece.id),
                     onBack: {
                         currentScreen = .library
                     }
@@ -154,6 +159,7 @@ struct ContentView: View {
             case .practice:
                 if let pdfURL = Bundle.main.url(forResource: "To Where She Flies - Columbina Trailer - HoyoMix", withExtension: "pdf") {
                     PracticeView(
+                        dataManager: dataManager,
                         session: currentSession,
                         pdfURL: pdfURL,
                         onExit: {

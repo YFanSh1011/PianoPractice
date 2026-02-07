@@ -1,17 +1,25 @@
 import Foundation
 
 /// Represents a practice segment (a specific section to practice)
-struct PracticeSegment: Identifiable {
-    let id = UUID()
+struct PracticeSegment: Identifiable, Codable {
+    let id: UUID
     let barsRange: String
     let tempo: Int
     let tag: String // "Due", "Weak", "New", etc.
     var barSelection: BarSelection?
+
+    init(id: UUID = UUID(), barsRange: String, tempo: Int, tag: String, barSelection: BarSelection? = nil) {
+        self.id = id
+        self.barsRange = barsRange
+        self.tempo = tempo
+        self.tag = tag
+        self.barSelection = barSelection
+    }
 }
 
 /// Represents a piano practice session
-struct PracticeSession: Identifiable {
-    let id = UUID()
+struct PracticeSession: Identifiable, Codable {
+    let id: UUID
     let piece: MusicPiece
     let barsRange: String
     let tempo: Int
@@ -19,17 +27,42 @@ struct PracticeSession: Identifiable {
     let estimatedDuration: String
     let segmentCount: Int
     var barSelection: BarSelection?
-    var segments: [PracticeSegment] = []
+    var segments: [PracticeSegment]
+
+    init(id: UUID = UUID(), piece: MusicPiece, barsRange: String, tempo: Int, reason: String, estimatedDuration: String, segmentCount: Int, barSelection: BarSelection? = nil, segments: [PracticeSegment] = []) {
+        self.id = id
+        self.piece = piece
+        self.barsRange = barsRange
+        self.tempo = tempo
+        self.reason = reason
+        self.estimatedDuration = estimatedDuration
+        self.segmentCount = segmentCount
+        self.barSelection = barSelection
+        self.segments = segments
+    }
 }
 
 /// Represents a music piece to practice
-struct MusicPiece: Identifiable {
-    let id = UUID()
+struct MusicPiece: Identifiable, Codable {
+    let id: UUID
     let composer: String
     let title: String
     let key: String
-    let lastPracticed: Date
-    var isFocus: Bool = false
+    var lastPracticed: Date
+    var isFocus: Bool
+    var totalBars: Int?
+    var targetBPM: Int?
+
+    init(id: UUID = UUID(), composer: String, title: String, key: String, lastPracticed: Date, isFocus: Bool = false, totalBars: Int? = nil, targetBPM: Int? = nil) {
+        self.id = id
+        self.composer = composer
+        self.title = title
+        self.key = key
+        self.lastPracticed = lastPracticed
+        self.isFocus = isFocus
+        self.totalBars = totalBars
+        self.targetBPM = targetBPM
+    }
 
     var fullTitle: String {
         "\(composer) — \(title)"
@@ -123,14 +156,18 @@ extension PracticeSession {
 
 extension MusicPiece {
     static let chopinNocturne = MusicPiece(
+        id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
         composer: "Chopin",
         title: "Nocturne Op.9 No.2",
         key: "E♭ major",
         lastPracticed: Calendar.current.date(byAdding: .day, value: -1, to: Date())!,
-        isFocus: true
+        isFocus: true,
+        totalBars: 64,
+        targetBPM: 132
     )
 
     static let bachInvention = MusicPiece(
+        id: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!,
         composer: "Bach",
         title: "Invention No.8",
         key: "F major",
@@ -138,6 +175,7 @@ extension MusicPiece {
     )
 
     static let debussyClairDeLune = MusicPiece(
+        id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!,
         composer: "Debussy",
         title: "Clair de Lune",
         key: "D♭ major",
@@ -145,6 +183,7 @@ extension MusicPiece {
     )
 
     static let beethovenSonata = MusicPiece(
+        id: UUID(uuidString: "00000000-0000-0000-0000-000000000004")!,
         composer: "Beethoven",
         title: "Sonata No.14 (1st mvt)",
         key: "C♯ minor",
@@ -152,6 +191,7 @@ extension MusicPiece {
     )
 
     static let satieGymnopedie = MusicPiece(
+        id: UUID(uuidString: "00000000-0000-0000-0000-000000000005")!,
         composer: "Satie",
         title: "Gymnopédie No.1",
         key: "D major",

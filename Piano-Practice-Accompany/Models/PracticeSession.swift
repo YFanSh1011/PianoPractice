@@ -9,6 +9,7 @@ struct PracticeSession: Identifiable {
     let reason: String
     let estimatedDuration: String
     let segmentCount: Int
+    var barSelection: BarSelection?
 }
 
 /// Represents a music piece to practice
@@ -56,7 +57,8 @@ extension PracticeSession {
         tempo: 72,
         reason: "Continue from yesterday",
         estimatedDuration: "~20 minutes",
-        segmentCount: 3
+        segmentCount: 3,
+        barSelection: .chopinBars12_14
     )
 
     static let mockSessions: [PracticeSession] = [

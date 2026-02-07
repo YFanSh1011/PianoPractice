@@ -11,28 +11,7 @@ struct LibraryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Status bar
-            HStack(spacing: 0) {
-                Text(currentTime)
-                    .font(.custom(DesignTokens.Typography.fontInterface, size: 12))
-                    .kerning(0.3)
-                    .foregroundColor(DesignTokens.Colors.textMuted)
-                    .opacity(0.4)
-
-                Spacer()
-
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 16))
-                        .foregroundColor(DesignTokens.Colors.textMuted)
-                        .opacity(0.3)
-                }
-            }
-            .frame(height: 24)
-            .padding(.horizontal, 32)
-            .padding(.vertical, 6)
-
-            // Header
+            // Header with close button
             HStack(spacing: 0) {
                 Text("Library")
                     .font(.custom(DesignTokens.Typography.fontInterface, size: 18))
@@ -54,6 +33,15 @@ struct LibraryView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
+                }
+                .buttonStyle(.plain)
+
+                // Close button
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 18))
+                        .foregroundColor(DesignTokens.Colors.textMuted)
+                        .padding(8)
                 }
                 .buttonStyle(.plain)
             }
@@ -118,12 +106,6 @@ struct LibraryView: View {
             .padding(.bottom, 48)
         }
         .background(DesignTokens.Colors.bgSurface)
-    }
-
-    private var currentTime: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "h:mm a"
-        return formatter.string(from: Date())
     }
 }
 

@@ -8,9 +8,6 @@ struct PracticeLaunchView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Status bar
-            StatusBar()
-
             // Main content
             HStack(spacing: 0) {
                 // Left content - piece information

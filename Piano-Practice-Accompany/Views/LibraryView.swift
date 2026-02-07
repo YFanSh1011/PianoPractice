@@ -8,6 +8,8 @@ struct LibraryView: View {
     var onImport: () -> Void = {}
     var onOpen: (MusicPiece) -> Void = { _ in }
     var onSetFocus: (MusicPiece) -> Void = { _ in }
+    var onViewProgress: (MusicPiece) -> Void = { _ in }
+    var onEditSetup: (MusicPiece) -> Void = { _ in }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -88,6 +90,32 @@ struct LibraryView: View {
                         // Set as Focus button
                         Button(action: { onSetFocus(selected) }) {
                             Text("Set as Focus")
+                                .font(.custom(DesignTokens.Typography.fontInterface, size: 15))
+                                .foregroundColor(DesignTokens.Colors.textSecondary)
+                                .frame(width: 180, height: 44)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                                        .strokeBorder(DesignTokens.Colors.borderDefault, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+
+                        // View Progress button
+                        Button(action: { onViewProgress(selected) }) {
+                            Text("View Progress")
+                                .font(.custom(DesignTokens.Typography.fontInterface, size: 15))
+                                .foregroundColor(DesignTokens.Colors.textSecondary)
+                                .frame(width: 180, height: 44)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                                        .strokeBorder(DesignTokens.Colors.borderDefault, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+
+                        // Edit Setup button
+                        Button(action: { onEditSetup(selected) }) {
+                            Text("Edit Setup")
                                 .font(.custom(DesignTokens.Typography.fontInterface, size: 15))
                                 .foregroundColor(DesignTokens.Colors.textSecondary)
                                 .frame(width: 180, height: 44)

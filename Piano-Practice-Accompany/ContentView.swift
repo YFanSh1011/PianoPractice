@@ -10,6 +10,8 @@ import SwiftUI
 enum AppScreen {
     case launch
     case library
+    case pieceSetup
+    case pieceProgress
     case planner
     case barSelection
     case practice
@@ -52,13 +54,61 @@ struct ContentView: View {
                             reason: "Practice session",
                             estimatedDuration: "~20 minutes",
                             segmentCount: 3,
-                            barSelection: nil
+                            barSelection: nil,
+                            segments: []
                         )
                         tempBarSelection = nil
                         currentScreen = .planner
                     },
                     onSetFocus: { piece in
                         print("Set focus: \(piece.fullTitle)")
+                        // TODO: Update piece focus status
+                    },
+                    onViewProgress: { piece in
+                        currentSession = PracticeSession(
+                            piece: piece,
+                            barsRange: "",
+                            tempo: 0,
+                            reason: "",
+                            estimatedDuration: "",
+                            segmentCount: 0,
+                            segments: []
+                        )
+                        currentScreen = .pieceProgress
+                    },
+                    onEditSetup: { piece in
+                        currentSession = PracticeSession(
+                            piece: piece,
+                            barsRange: "",
+                            tempo: 0,
+                            reason: "",
+                            estimatedDuration: "",
+                            segmentCount: 0,
+                            segments: []
+                        )
+                        currentScreen = .pieceSetup
+                    }
+                )
+
+            case .pieceSetup:
+                PieceSetupView(
+                    piece: currentSession.piece,
+                    onSave: { totalBars, targetBPM in
+                        print("Saved: \(totalBars) bars, target: \(targetBPM?.description ?? "none")")
+                        currentScreen = .library
+                    },
+                    onCancel: {
+                        currentScreen = .library
+                    }
+                )
+
+            case .pieceProgress:
+                PieceProgressView(
+                    piece: currentSession.piece,
+                    progress: .chopinProgress,
+                    logEntries: PracticeLogEntry.mockEntries,
+                    onBack: {
+                        currentScreen = .library
                     }
                 )
 

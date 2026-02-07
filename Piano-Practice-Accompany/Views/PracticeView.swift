@@ -10,6 +10,8 @@ struct PracticeView: View {
     @State private var repetitions: [RepetitionOutcome] = []
     @State private var showingOutcomePrompt = false
     @State private var totalReps: Int = 6
+    @State private var elapsedTime: TimeInterval = 0
+    @State private var timer: Timer?
 
     var onExit: () -> Void = {}
     var onComplete: () -> Void = {}
@@ -25,9 +27,22 @@ struct PracticeView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Exit button
+            // Top bar with timer and exit
             HStack {
+                // Subtle timer
+                HStack(spacing: 6) {
+                    Image(systemName: "timer")
+                        .font(.system(size: 14))
+                        .foregroundColor(DesignTokens.Colors.textMuted)
+
+                    Text(formattedTime)
+                        .font(.custom(DesignTokens.Typography.fontMono, size: 13))
+                        .foregroundColor(DesignTokens.Colors.textMuted)
+                }
+                .padding(16)
+
                 Spacer()
+
                 Button(action: onExit) {
                     Image(systemName: "xmark")
                         .font(.system(size: 20))
@@ -44,6 +59,29 @@ struct PracticeView: View {
             }
         }
         .background(DesignTokens.Colors.bgPrimary)
+        .onAppear {
+            startTimer()
+        }
+        .onDisappear {
+            stopTimer()
+        }
+    }
+
+    private var formattedTime: String {
+        let minutes = Int(elapsedTime) / 60
+        let seconds = Int(elapsedTime) % 60
+        return String(format: "%d:%02d", minutes, seconds)
+    }
+
+    private func startTimer() {
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
+            elapsedTime += 1
+        }
+    }
+
+    private func stopTimer() {
+        timer?.invalidate()
+        timer = nil
     }
 
     // MARK: - Practice State (with rep tracking)

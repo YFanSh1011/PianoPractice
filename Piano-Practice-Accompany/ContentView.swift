@@ -13,6 +13,7 @@ enum AppScreen {
     case pieceSetup
     case pieceProgress
     case planner
+    case recommendations
     case savedSelections
     case manageSelections
     case barSelection
@@ -130,10 +131,37 @@ struct ContentView: View {
                     session: currentSession,
                     onStartSession: { duration in
                         selectedDuration = duration
-                        currentScreen = .savedSelections
+                        currentScreen = .recommendations
                     },
                     onBack: {
                         currentScreen = .launch
+                    }
+                )
+
+            case .recommendations:
+                RecommendationsView(
+                    dataManager: dataManager,
+                    piece: currentSession.piece,
+                    duration: selectedDuration,
+                    onStartWithRecommendations: { segments in
+                        // Start multi-segment practice with recommended sections
+                        currentSession = PracticeSession(
+                            piece: currentSession.piece,
+                            barsRange: segments.first?.barsRange ?? "",
+                            tempo: segments.first?.tempo ?? 60,
+                            reason: "Recommended practice",
+                            estimatedDuration: "~\(selectedDuration) minutes",
+                            segmentCount: segments.count,
+                            barSelection: nil,
+                            segments: segments
+                        )
+                        currentScreen = .multiSegmentPractice
+                    },
+                    onChooseOwn: {
+                        currentScreen = .savedSelections
+                    },
+                    onBack: {
+                        currentScreen = .planner
                     }
                 )
 
@@ -175,19 +203,21 @@ struct ContentView: View {
                         pdfURL: pdfURL,
                         pieceTitle: currentSession.piece.fullTitle,
                         selection: $tempBarSelection,
-                        onConfirm: {
-                            // Save the new selection if one was created
-                            if let barSelection = tempBarSelection {
-                                // Create a default name for the selection
-                                let selectionName = "Selection \(dataManager.getSavedSelections(for: currentSession.piece.id).count + 1)"
+                        onConfirm: { shouldSave, name in
+                            // Save the new selection if user chose to
+                            if shouldSave, let barSelection = tempBarSelection {
+                                let defaultName = "Selection \(dataManager.getSavedSelections(for: currentSession.piece.id).count + 1)"
+                                let selectionName = name ?? defaultName
                                 let newSelection = SavedSelection(
                                     pieceId: currentSession.piece.id,
                                     name: selectionName,
                                     barSelection: barSelection
                                 )
                                 dataManager.addSavedSelection(newSelection)
+                            }
 
-                                // Save the selection to the session
+                            // Update session and go to practice
+                            if let barSelection = tempBarSelection {
                                 currentSession = PracticeSession(
                                     piece: currentSession.piece,
                                     barsRange: currentSession.barsRange,

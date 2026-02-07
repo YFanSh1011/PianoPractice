@@ -5,11 +5,13 @@ struct BarSelectionView: View {
     let pdfURL: URL
     let pieceTitle: String
     @Binding var selection: BarSelection?
-    var onConfirm: () -> Void
+    var onConfirm: (_ shouldSave: Bool, _ name: String?) -> Void
     var onCancel: () -> Void
 
     @State private var currentPage: Int = 1
     @State private var totalPages: Int = 1
+    @State private var showingSavePrompt = false
+    @State private var selectionName = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -34,7 +36,9 @@ struct BarSelectionView: View {
 
                 Spacer()
 
-                Button(action: onConfirm) {
+                Button(action: {
+                    showingSavePrompt = true
+                }) {
                     Text("Done")
                         .font(.custom(DesignTokens.Typography.fontInterface, size: 16))
                         .fontWeight(.medium)
@@ -111,6 +115,93 @@ struct BarSelectionView: View {
             .frame(maxWidth: .infinity)
             .background(DesignTokens.Colors.bgPrimary)
         }
+        .background(DesignTokens.Colors.bgPrimary)
+        .sheet(isPresented: $showingSavePrompt) {
+            SaveSelectionPrompt(
+                selectionName: $selectionName,
+                onSave: {
+                    onConfirm(true, selectionName.isEmpty ? nil : selectionName)
+                },
+                onSkip: {
+                    onConfirm(false, nil)
+                }
+            )
+            .presentationDetents([.height(320)])
+        }
+    }
+}
+
+/// Prompt asking user if they want to save the selection
+struct SaveSelectionPrompt: View {
+    @Binding var selectionName: String
+    @Environment(\.dismiss) var dismiss
+
+    var onSave: () -> Void
+    var onSkip: () -> Void
+
+    var body: some View {
+        VStack(spacing: 24) {
+            // Header
+            VStack(spacing: 8) {
+                Text("Save this selection?")
+                    .font(.custom(DesignTokens.Typography.fontInterface, size: 18))
+                    .fontWeight(.medium)
+                    .foregroundColor(DesignTokens.Colors.textPrimary)
+
+                Text("Save it to quickly access later, or just practice once.")
+                    .font(.custom(DesignTokens.Typography.fontInterface, size: 14))
+                    .foregroundColor(DesignTokens.Colors.textMuted)
+                    .multilineTextAlignment(.center)
+            }
+
+            // Name input
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Name (optional)")
+                    .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                    .foregroundColor(DesignTokens.Colors.textSecondary)
+
+                TextField("e.g., Tricky passage in bars 12-14", text: $selectionName)
+                    .font(.custom(DesignTokens.Typography.fontInterface, size: 15))
+                    .padding(12)
+                    .background(DesignTokens.Colors.bgSurface)
+                    .cornerRadius(DesignTokens.Radius.sm)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                            .strokeBorder(DesignTokens.Colors.borderDefault, lineWidth: 1)
+                    )
+            }
+
+            // Actions
+            VStack(spacing: 12) {
+                Button(action: {
+                    dismiss()
+                    onSave()
+                }) {
+                    Text("Save & Continue")
+                        .font(.custom(DesignTokens.Typography.fontInterface, size: 15))
+                        .fontWeight(.medium)
+                        .foregroundColor(DesignTokens.Colors.textInverted)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .background(DesignTokens.Colors.accentPrimary)
+                        .cornerRadius(DesignTokens.Radius.md)
+                }
+                .buttonStyle(.plain)
+
+                Button(action: {
+                    dismiss()
+                    onSkip()
+                }) {
+                    Text("Just Practice Once")
+                        .font(.custom(DesignTokens.Typography.fontInterface, size: 15))
+                        .foregroundColor(DesignTokens.Colors.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(32)
         .background(DesignTokens.Colors.bgPrimary)
     }
 }
@@ -252,7 +343,9 @@ struct InteractivePDFSelectorWrapper: UIViewRepresentable {
             pdfURL: pdfURL,
             pieceTitle: "Chopin — Nocturne Op.9 No.2",
             selection: .constant(.chopinBars12_14),
-            onConfirm: { print("Confirmed") },
+            onConfirm: { shouldSave, name in
+                print("Confirmed - Save: \(shouldSave), Name: \(name ?? "none")")
+            },
             onCancel: { print("Cancelled") }
         )
         .frame(width: 1024, height: 768)

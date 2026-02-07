@@ -1,5 +1,14 @@
 import Foundation
 
+/// Represents a practice segment (a specific section to practice)
+struct PracticeSegment: Identifiable {
+    let id = UUID()
+    let barsRange: String
+    let tempo: Int
+    let tag: String // "Due", "Weak", "New", etc.
+    var barSelection: BarSelection?
+}
+
 /// Represents a piano practice session
 struct PracticeSession: Identifiable {
     let id = UUID()
@@ -10,6 +19,7 @@ struct PracticeSession: Identifiable {
     let estimatedDuration: String
     let segmentCount: Int
     var barSelection: BarSelection?
+    var segments: [PracticeSegment] = []
 }
 
 /// Represents a music piece to practice
@@ -50,6 +60,27 @@ struct MusicPiece: Identifiable {
 }
 
 // MARK: - Mock Data
+extension PracticeSegment {
+    static let chopinSegment1 = PracticeSegment(
+        barsRange: "Bars 12–14",
+        tempo: 72,
+        tag: "Due",
+        barSelection: .chopinBars12_14
+    )
+
+    static let chopinSegment2 = PracticeSegment(
+        barsRange: "Bars 28–32",
+        tempo: 60,
+        tag: "Weak"
+    )
+
+    static let chopinSegment3 = PracticeSegment(
+        barsRange: "Bars 45–48",
+        tempo: 52,
+        tag: "New"
+    )
+}
+
 extension PracticeSession {
     static let mock = PracticeSession(
         piece: .chopinNocturne,
@@ -58,7 +89,8 @@ extension PracticeSession {
         reason: "Continue from yesterday",
         estimatedDuration: "~20 minutes",
         segmentCount: 3,
-        barSelection: .chopinBars12_14
+        barSelection: .chopinBars12_14,
+        segments: [.chopinSegment1, .chopinSegment2, .chopinSegment3]
     )
 
     static let mockSessions: [PracticeSession] = [
@@ -74,7 +106,8 @@ extension PracticeSession {
             tempo: 60,
             reason: "New piece introduction",
             estimatedDuration: "~15 minutes",
-            segmentCount: 2
+            segmentCount: 2,
+            segments: []
         ),
         PracticeSession(
             piece: .debussyClairDeLune,
@@ -82,7 +115,8 @@ extension PracticeSession {
             tempo: 48,
             reason: "Challenging section",
             estimatedDuration: "~25 minutes",
-            segmentCount: 4
+            segmentCount: 4,
+            segments: []
         )
     ]
 }

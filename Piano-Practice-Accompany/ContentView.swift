@@ -10,6 +10,7 @@ import SwiftUI
 enum AppScreen {
     case launch
     case library
+    case planner
     case barSelection
     case practice
 }
@@ -18,6 +19,7 @@ struct ContentView: View {
     @State private var currentScreen: AppScreen = .launch
     @State private var currentSession: PracticeSession = .mock
     @State private var tempBarSelection: BarSelection?
+    @State private var selectedDuration: Int = 30
 
     var body: some View {
         Group {
@@ -26,9 +28,7 @@ struct ContentView: View {
                 PracticeLaunchView(
                     session: currentSession,
                     onStartPractice: {
-                        // Initialize temp selection with current session's selection
-                        tempBarSelection = currentSession.barSelection
-                        currentScreen = .barSelection
+                        currentScreen = .planner
                     },
                     onChangePiece: {
                         currentScreen = .library
@@ -55,10 +55,23 @@ struct ContentView: View {
                             barSelection: nil
                         )
                         tempBarSelection = nil
-                        currentScreen = .barSelection
+                        currentScreen = .planner
                     },
                     onSetFocus: { piece in
                         print("Set focus: \(piece.fullTitle)")
+                    }
+                )
+
+            case .planner:
+                PlannerView(
+                    session: currentSession,
+                    onStartSession: { duration in
+                        selectedDuration = duration
+                        tempBarSelection = currentSession.barSelection
+                        currentScreen = .barSelection
+                    },
+                    onBack: {
+                        currentScreen = .launch
                     }
                 )
 
@@ -75,14 +88,15 @@ struct ContentView: View {
                                 barsRange: currentSession.barsRange,
                                 tempo: currentSession.tempo,
                                 reason: currentSession.reason,
-                                estimatedDuration: currentSession.estimatedDuration,
+                                estimatedDuration: "~\(selectedDuration) minutes",
                                 segmentCount: currentSession.segmentCount,
-                                barSelection: tempBarSelection
+                                barSelection: tempBarSelection,
+                                segments: currentSession.segments
                             )
                             currentScreen = .practice
                         },
                         onCancel: {
-                            currentScreen = .launch
+                            currentScreen = .planner
                         }
                     )
                 }

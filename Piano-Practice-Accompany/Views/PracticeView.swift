@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Practice page with PDF viewer and controls
+/// Practice page with PDF viewer and one-tap rep flow
 struct PracticeView: View {
     @ObservedObject var dataManager: DataManager
     let session: PracticeSession
@@ -8,15 +8,15 @@ struct PracticeView: View {
 
     @State private var currentTempo: Int
     @State private var repetitions: [RepetitionOutcome] = []
-    @State private var showingOutcomePrompt = false
     @State private var elapsedTime: TimeInterval = 0
     @State private var timer: Timer?
     @State private var consecutiveClean: Int = 0
+    @State private var maxConsecutiveClean: Int = 0
     @State private var stabilityReached = false
     @State private var stabilityMessage: String? = nil
-
-    /// Stability criterion: number of consecutive Clean reps needed
-    private let stabilityCriterion = 3
+    @State private var isAutoCompleting = false
+    @State private var showStabilityChoice = false
+    @State private var dynamicCriterion: Int = 3
 
     var onExit: () -> Void = {}
     var onComplete: () -> Void = {}
@@ -34,7 +34,6 @@ struct PracticeView: View {
         VStack(spacing: 0) {
             // Top bar with timer and exit
             HStack {
-                // Subtle timer
                 HStack(spacing: 6) {
                     Image(systemName: "timer")
                         .font(.system(size: 14))
@@ -57,15 +56,12 @@ struct PracticeView: View {
                 .buttonStyle(.plain)
             }
 
-            if showingOutcomePrompt {
-                outcomeStateView
-            } else {
-                practiceStateView
-            }
+            practiceStateView
         }
         .background(DesignTokens.Colors.bgPrimary)
         .onAppear {
             startTimer()
+            computeDynamicCriterion()
         }
         .onDisappear {
             stopTimer()
@@ -89,7 +85,7 @@ struct PracticeView: View {
         timer = nil
     }
 
-    // MARK: - Practice State (with adaptive rep tracking)
+    // MARK: - Practice State (one-tap flow)
     private var practiceStateView: some View {
         HStack(spacing: 24) {
             // PDF Section
@@ -102,7 +98,7 @@ struct PracticeView: View {
             }
 
             // Controls Panel
-            VStack(spacing: 32) {
+            VStack(spacing: 24) {
                 // Tempo Section
                 VStack(alignment: .center, spacing: 12) {
                     Text("TEMPO")
@@ -147,16 +143,77 @@ struct PracticeView: View {
                         .foregroundColor(DesignTokens.Colors.textMuted)
                 }
 
+                // Metronome
+                MetronomeView(bpm: currentTempo)
+
                 // Adaptive Repetition Tracker
                 AdaptiveRepetitionTracker(
                     repetitions: repetitions,
                     consecutiveClean: consecutiveClean,
-                    stabilityCriterion: stabilityCriterion,
+                    stabilityCriterion: dynamicCriterion,
                     stabilityReached: stabilityReached
                 )
 
-                // Stability message
-                if let message = stabilityMessage {
+                // Quality %
+                if !repetitions.isEmpty {
+                    let cleanCount = repetitions.filter { $0 == .clean }.count
+                    let density = Double(cleanCount) / Double(repetitions.count)
+                    HStack(spacing: 6) {
+                        Text("Quality:")
+                            .font(.custom(DesignTokens.Typography.fontInterface, size: 12))
+                            .foregroundColor(DesignTokens.Colors.textMuted)
+                        Text("\(Int(density * 100))%")
+                            .font(.custom(DesignTokens.Typography.fontMono, size: 13))
+                            .fontWeight(.medium)
+                            .foregroundColor(density >= 0.7 ? DesignTokens.Colors.accentPrimary : DesignTokens.Colors.textSecondary)
+                    }
+                }
+
+                // Stability choice (after hitting criterion)
+                if showStabilityChoice {
+                    VStack(spacing: 12) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.system(size: 14))
+                                .foregroundColor(DesignTokens.Colors.accentPrimary)
+
+                            Text("Stable! \(dynamicCriterion)/\(dynamicCriterion) clean in a row")
+                                .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                                .foregroundColor(DesignTokens.Colors.textSecondary)
+                        }
+
+                        HStack(spacing: 12) {
+                            Button(action: { completeAfterStability() }) {
+                                Text("Complete Segment")
+                                    .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                                    .fontWeight(.medium)
+                                    .foregroundColor(DesignTokens.Colors.textInverted)
+                                    .frame(maxWidth: .infinity, minHeight: 40)
+                                    .background(DesignTokens.Colors.accentPrimary)
+                                    .cornerRadius(DesignTokens.Radius.sm)
+                            }
+                            .buttonStyle(.plain)
+
+                            Button(action: { continuePracticing() }) {
+                                Text("Continue")
+                                    .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                                    .fontWeight(.medium)
+                                    .foregroundColor(DesignTokens.Colors.textSecondary)
+                                    .frame(maxWidth: .infinity, minHeight: 40)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                                            .strokeBorder(DesignTokens.Colors.borderDefault, lineWidth: 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity)
+                    .background(DesignTokens.Colors.bgElevated)
+                    .cornerRadius(DesignTokens.Radius.sm)
+                } else if let message = stabilityMessage {
+                    // Stability message (transient)
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.seal.fill")
                             .font(.system(size: 14))
@@ -173,53 +230,83 @@ struct PracticeView: View {
                     .cornerRadius(DesignTokens.Radius.sm)
                 }
 
-                // Correctness density
-                if !repetitions.isEmpty {
-                    let cleanCount = repetitions.filter { $0 == .clean }.count
-                    let density = Double(cleanCount) / Double(repetitions.count)
-                    HStack(spacing: 6) {
-                        Text("Quality:")
-                            .font(.custom(DesignTokens.Typography.fontInterface, size: 12))
-                            .foregroundColor(DesignTokens.Colors.textMuted)
-                        Text("\(Int(density * 100))%")
-                            .font(.custom(DesignTokens.Typography.fontMono, size: 13))
-                            .fontWeight(.medium)
-                            .foregroundColor(density >= 0.7 ? DesignTokens.Colors.accentPrimary : DesignTokens.Colors.textSecondary)
-                    }
-                }
+                // Rep buttons: Good / OK / Rough
+                if !showStabilityChoice {
+                    VStack(spacing: 16) {
+                        HStack(spacing: 12) {
+                            // Good — filled accent
+                            Button(action: { addRepetition(.clean) }) {
+                                Text("Good")
+                                    .font(.custom(DesignTokens.Typography.fontInterface, size: 14))
+                                    .fontWeight(.medium)
+                                    .foregroundColor(DesignTokens.Colors.textInverted)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .background(DesignTokens.Colors.accentPrimary)
+                                    .cornerRadius(DesignTokens.Radius.md)
+                            }
+                            .buttonStyle(.plain)
 
-                // Action Section
-                VStack(spacing: 20) {
-                    // Per-rep outcome buttons
-                    HStack(spacing: 16) {
-                        OutcomeButton(type: .clean) {
-                            addRepetition(.clean)
-                        }
-                        OutcomeButton(type: .mixed) {
-                            addRepetition(.mixed)
-                        }
-                        OutcomeButton(type: .fail) {
-                            addRepetition(.fail)
-                        }
-                    }
+                            // OK — filled secondary
+                            Button(action: { addRepetition(.mixed) }) {
+                                Text("OK")
+                                    .font(.custom(DesignTokens.Typography.fontInterface, size: 14))
+                                    .fontWeight(.medium)
+                                    .foregroundColor(DesignTokens.Colors.textInverted)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .background(DesignTokens.Colors.textSecondary)
+                                    .cornerRadius(DesignTokens.Radius.md)
+                            }
+                            .buttonStyle(.plain)
 
-                    // Divider
-                    Rectangle()
-                        .fill(DesignTokens.Colors.borderSubtle)
-                        .frame(width: 160, height: 1)
+                            // Rough — outline muted
+                            Button(action: { addRepetition(.fail) }) {
+                                Text("Rough")
+                                    .font(.custom(DesignTokens.Typography.fontInterface, size: 14))
+                                    .fontWeight(.medium)
+                                    .foregroundColor(DesignTokens.Colors.textMuted)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                                            .strokeBorder(DesignTokens.Colors.borderDefault, lineWidth: 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
 
-                    // Complete Set button
-                    Button(action: {
-                        showingOutcomePrompt = true
-                    }) {
-                        Text(stabilityReached ? "Finish — Stable!" : "Complete Set")
-                            .font(.custom(DesignTokens.Typography.fontInterface, size: 15))
-                            .fontWeight(.medium)
-                            .kerning(0.3)
-                            .foregroundColor(DesignTokens.Colors.textInverted)
-                            .frame(width: 160, height: 44)
-                            .background(stabilityReached ? DesignTokens.Colors.accentPrimary : DesignTokens.Colors.accentPrimary)
-                            .cornerRadius(DesignTokens.Radius.md)
+                        // Move On button (appears after 5+ reps without stability)
+                        if repetitions.count >= 5 && !stabilityReached {
+                            Button(action: { moveOn() }) {
+                                HStack(spacing: 8) {
+                                    Text("Move On")
+                                        .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                                        .fontWeight(.medium)
+
+                                    Text("(best: \(maxConsecutiveClean)/\(dynamicCriterion))")
+                                        .font(.custom(DesignTokens.Typography.fontMono, size: 12))
+                                }
+                                .foregroundColor(DesignTokens.Colors.textMuted)
+                                .frame(maxWidth: .infinity, minHeight: 36)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                                        .strokeBorder(DesignTokens.Colors.borderSubtle, lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        // Done button
+                        Button(action: { finishManually() }) {
+                            Text("Done")
+                                .font(.custom(DesignTokens.Typography.fontInterface, size: 15))
+                                .fontWeight(.medium)
+                                .kerning(0.3)
+                                .foregroundColor(DesignTokens.Colors.textInverted)
+                                .frame(width: 200, height: 44)
+                                .background(repetitions.isEmpty ? DesignTokens.Colors.textMuted.opacity(0.3) : DesignTokens.Colors.accentPrimary)
+                                .cornerRadius(DesignTokens.Radius.md)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(repetitions.isEmpty)
                     }
                 }
 
@@ -230,122 +317,101 @@ struct PracticeView: View {
         .padding(.init(top: 24, leading: 32, bottom: 32, trailing: 32))
     }
 
-    // MARK: - Outcome State (large PDF with bottom prompt)
-    private var outcomeStateView: some View {
-        ZStack(alignment: .bottom) {
-            // Large PDF viewer
-            MusicSheetViewer(
-                pdfURL: pdfURL,
-                highlightedBars: "",
-                barSelection: session.barSelection
-            )
-            .padding(.init(top: 40, leading: 80, bottom: 160, trailing: 80))
+    // MARK: - Helper Functions
 
-            // Bottom prompt
-            VStack(spacing: 16) {
-                // Show session quality summary
-                if !repetitions.isEmpty {
-                    let cleanCount = repetitions.filter { $0 == .clean }.count
-                    let mixedCount = repetitions.filter { $0 == .mixed }.count
-                    let failCount = repetitions.filter { $0 == .fail }.count
-                    Text("\(repetitions.count) reps: \(cleanCount) clean, \(mixedCount) mixed, \(failCount) fail")
-                        .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
-                        .foregroundColor(DesignTokens.Colors.textMuted)
-                }
-
-                HStack(spacing: 64) {
-                    OutcomeButtonLarge(type: .clean) {
-                        handleOutcome(.clean)
-                    }
-                    OutcomeButtonLarge(type: .mixed) {
-                        handleOutcome(.mixed)
-                    }
-                    OutcomeButtonLarge(type: .fail) {
-                        handleOutcome(.fail)
-                    }
-                }
-            }
-            .frame(height: 180)
-            .frame(maxWidth: .infinity)
-            .background(DesignTokens.Colors.bgPrimary)
-            .overlay(alignment: .top) {
-                Rectangle()
-                    .fill(DesignTokens.Colors.borderSubtle)
-                    .frame(height: 1)
-            }
-            .padding(.vertical, 40)
+    private func computeDynamicCriterion() {
+        let barProgressMap = dataManager.getBarProgress(for: session.piece.id)
+        let bars = ProgressTracker.parseBarsRange(session.barsRange)
+        if let firstBar = bars.first, let progress = barProgressMap[firstBar] {
+            dynamicCriterion = ProgressTracker.stabilityCriterion(for: progress)
+        } else {
+            dynamicCriterion = 5 // New bar default
         }
-        .background(DesignTokens.Colors.bgSurface)
     }
 
-    // MARK: - Helper Functions
     private func addRepetition(_ outcome: RepetitionOutcome) {
         repetitions.append(outcome)
 
-        // Track consecutive clean reps for stability criterion
         if outcome == .clean {
             consecutiveClean += 1
         } else {
             consecutiveClean = 0
         }
 
-        // Check if stability criterion is met
-        if consecutiveClean >= stabilityCriterion && !stabilityReached {
+        maxConsecutiveClean = max(maxConsecutiveClean, consecutiveClean)
+
+        // Show stability choice when criterion met
+        if consecutiveClean >= dynamicCriterion && !showStabilityChoice {
             stabilityReached = true
-            stabilityMessage = "Stable for today! Revisit in a few days for best retention."
+            showStabilityChoice = true
         }
     }
 
-    private func handleOutcome(_ outcome: RepetitionOutcome) {
-        // Determine overall outcome: use the per-rep data if available
-        let outcomeString: String
-        if !repetitions.isEmpty {
-            // Use per-rep data to determine overall outcome
-            let cleanCount = repetitions.filter { $0 == .clean }.count
-            let density = Double(cleanCount) / Double(repetitions.count)
-            if density >= 0.7 {
-                outcomeString = "Clean"
-            } else if density >= 0.4 {
-                outcomeString = "Mixed"
-            } else {
-                outcomeString = "Fail"
-            }
+    private func completeAfterStability() {
+        showStabilityChoice = false
+        saveSessionData("Clean", maxConsecutiveClean: maxConsecutiveClean, criterion: dynamicCriterion)
+        onComplete()
+    }
+
+    private func continuePracticing() {
+        showStabilityChoice = false
+        stabilityReached = false
+        consecutiveClean = 0
+        stabilityMessage = "Continuing..."
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            stabilityMessage = nil
+        }
+    }
+
+    private func moveOn() {
+        let completionRatio = Double(maxConsecutiveClean) / Double(dynamicCriterion)
+        let outcome = completionRatio >= 0.5 ? "Partial" : "Mixed"
+        saveSessionData(outcome, maxConsecutiveClean: maxConsecutiveClean, criterion: dynamicCriterion)
+        onComplete()
+    }
+
+    private func finishManually() {
+        guard !repetitions.isEmpty, !isAutoCompleting else { return }
+
+        let cleanCount = repetitions.filter { $0 == .clean }.count
+        let density = Double(cleanCount) / Double(repetitions.count)
+
+        let outcome: String
+        if density >= 0.7 {
+            outcome = "Clean"
+        } else if density >= 0.4 {
+            outcome = "Mixed"
         } else {
-            // Fall back to the button they pressed
-            switch outcome {
-            case .clean:
-                outcomeString = "Clean"
-            case .mixed:
-                outcomeString = "Mixed"
-            case .fail:
-                outcomeString = "Fail"
-            default:
-                outcomeString = "Mixed"
-            }
+            outcome = "Fail"
         }
 
-        // Create practice log entry
+        saveSessionData(outcome, maxConsecutiveClean: maxConsecutiveClean, criterion: dynamicCriterion)
+        onComplete()
+    }
+
+    private func saveSessionData(_ outcome: String, maxConsecutiveClean: Int? = nil, criterion: Int? = nil) {
         let logEntry = PracticeLogEntry(
             pieceId: session.piece.id,
             date: Date(),
             barsRange: session.barsRange,
             tempo: currentTempo,
-            outcome: outcomeString
+            outcome: outcome
         )
         dataManager.addPracticeLog(logEntry)
 
-        // Update bar progress
-        let practicedbars = ProgressTracker.parseBarsRange(session.barsRange)
+        let practicedBars = ProgressTracker.parseBarsRange(session.barsRange)
         var currentBarProgress = dataManager.getBarProgress(for: session.piece.id)
 
-        for barNum in practicedbars {
+        for barNum in practicedBars {
             if let existingBar = currentBarProgress[barNum] {
                 currentBarProgress[barNum] = ProgressTracker.updateBarProgress(
                     bar: existingBar,
-                    outcome: outcomeString
+                    outcome: outcome,
+                    tempo: currentTempo,
+                    maxConsecutiveClean: maxConsecutiveClean,
+                    criterion: criterion
                 )
             } else {
-                // Initialize bar if not found
                 let newBar = BarProgress(
                     barNumber: barNum,
                     state: .new,
@@ -358,83 +424,19 @@ struct PracticeView: View {
                 )
                 currentBarProgress[barNum] = ProgressTracker.updateBarProgress(
                     bar: newBar,
-                    outcome: outcomeString
+                    outcome: outcome,
+                    tempo: currentTempo,
+                    maxConsecutiveClean: maxConsecutiveClean,
+                    criterion: criterion
                 )
             }
         }
 
         dataManager.updateBarProgress(for: session.piece.id, bars: currentBarProgress)
-
-        onComplete()
     }
 }
 
-// MARK: - Adaptive Repetition Tracker
-/// Shows per-rep outcomes and progress toward stability criterion
-struct AdaptiveRepetitionTracker: View {
-    let repetitions: [RepetitionOutcome]
-    let consecutiveClean: Int
-    let stabilityCriterion: Int
-    let stabilityReached: Bool
-
-    var body: some View {
-        VStack(alignment: .center, spacing: 16) {
-            // Label
-            Text("REPETITIONS")
-                .font(.custom(DesignTokens.Typography.fontInterface, size: 11))
-                .fontWeight(.medium)
-                .kerning(1.5)
-                .foregroundColor(DesignTokens.Colors.textMuted)
-
-            // Outcome circles (show all reps done so far)
-            if repetitions.isEmpty {
-                // Show placeholder circles for stability criterion
-                HStack(spacing: 12) {
-                    ForEach(0..<stabilityCriterion, id: \.self) { _ in
-                        Circle()
-                            .fill(Color.clear)
-                            .frame(width: 24, height: 24)
-                            .overlay(
-                                Circle()
-                                    .strokeBorder(DesignTokens.Colors.borderDefault, lineWidth: 1)
-                            )
-                    }
-                }
-            } else {
-                // Show actual rep outcomes (scrollable if many)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(0..<repetitions.count, id: \.self) { index in
-                            Circle()
-                                .fill(repetitions[index].color)
-                                .frame(width: 20, height: 20)
-                                .overlay(
-                                    Circle()
-                                        .strokeBorder(repetitions[index].borderColor, lineWidth: repetitions[index].borderWidth)
-                                )
-                        }
-                    }
-                }
-                .frame(maxWidth: 200)
-            }
-
-            // Stability progress
-            if stabilityReached {
-                Text("Stable! \(stabilityCriterion) clean in a row")
-                    .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
-                    .kerning(0.3)
-                    .foregroundColor(DesignTokens.Colors.accentPrimary)
-            } else {
-                Text("\(consecutiveClean)/\(stabilityCriterion) consecutive clean")
-                    .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
-                    .kerning(0.3)
-                    .foregroundColor(DesignTokens.Colors.textSecondary)
-            }
-        }
-    }
-}
-
-// MARK: - Outcome Button (Small)
+// MARK: - Outcome Button (Small) — kept for compatibility
 struct OutcomeButton: View {
     enum OutcomeType {
         case clean, mixed, fail
@@ -476,7 +478,7 @@ struct OutcomeButton: View {
     }
 }
 
-// MARK: - Outcome Button (Large)
+// MARK: - Outcome Button (Large) — kept for compatibility
 struct OutcomeButtonLarge: View {
     let type: OutcomeButton.OutcomeType
     let action: () -> Void

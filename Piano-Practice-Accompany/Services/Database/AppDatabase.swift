@@ -2,9 +2,9 @@ import Foundation
 import GRDB
 
 struct AppDatabase: Sendable {
-    let dbWriter: any DatabaseWriter
+    let dbWriter: DatabasePool
 
-    init(_ dbWriter: any DatabaseWriter) throws {
+    init(_ dbWriter: DatabasePool) throws {
         self.dbWriter = dbWriter
         try migrator.migrate(dbWriter)
     }
@@ -123,6 +123,35 @@ struct AppDatabase: Sendable {
             try db.alter(table: "bar_progress") { t in
                 t.add(column: "nextReviewDate", .double)
                 t.add(column: "intervalDays", .double).notNull().defaults(to: 0)
+            }
+        }
+
+        migrator.registerMigration("v3") { db in
+            // Add tempo tracking and adaptive criterion fields to bar_progress
+            try db.alter(table: "bar_progress") { t in
+                t.add(column: "currentTempo", .integer)
+                t.add(column: "maxCleanTempo", .integer)
+                t.add(column: "consecutiveReviewSuccesses", .integer).notNull().defaults(to: 0)
+                t.add(column: "reviewDifficultyAdjustment", .integer).notNull().defaults(to: 0)
+            }
+        }
+
+        migrator.registerMigration("v4") { db in
+            // Add multi-region JSON and bar number columns
+            try db.alter(table: "saved_selection") { t in
+                t.add(column: "selRegionsJSON", .text)
+                t.add(column: "selStartBar", .integer)
+                t.add(column: "selEndBar", .integer)
+            }
+            try db.alter(table: "practice_session") { t in
+                t.add(column: "selRegionsJSON", .text)
+                t.add(column: "selStartBar", .integer)
+                t.add(column: "selEndBar", .integer)
+            }
+            try db.alter(table: "practice_segment") { t in
+                t.add(column: "selRegionsJSON", .text)
+                t.add(column: "selStartBar", .integer)
+                t.add(column: "selEndBar", .integer)
             }
         }
 

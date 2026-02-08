@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 import CoreGraphics
 
-final class GRDBPracticeAPI: PracticeAPIProtocol, @unchecked Sendable {
+final class GRDBPracticeAPI: PracticeAPIProtocol, Sendable {
     private let database: AppDatabase
 
     init(database: AppDatabase) {
@@ -208,7 +208,7 @@ final class GRDBPracticeAPI: PracticeAPIProtocol, @unchecked Sendable {
             let count = try MusicPiece.fetchCount(db)
             guard count == 0 else { return }
 
-            // Insert seed pieces
+            // Insert seed pieces (empty by default)
             for piece in SeedData.pieces {
                 try piece.insert(db)
             }
@@ -217,9 +217,6 @@ final class GRDBPracticeAPI: PracticeAPIProtocol, @unchecked Sendable {
             for entry in SeedData.practiceLogEntries {
                 try entry.insert(db)
             }
-
-            // Insert seed progress
-            try SeedData.chopinProgress.insert(db)
 
             // Insert seed saved selections
             for selection in SeedData.savedSelections {

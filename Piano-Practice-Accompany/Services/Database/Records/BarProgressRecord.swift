@@ -13,6 +13,10 @@ struct BarProgressRecord: Codable, FetchableRecord, PersistableRecord {
     var totalReps: Int
     var nextReviewDate: Double?
     var intervalDays: Double
+    var currentTempo: Int?
+    var maxCleanTempo: Int?
+    var consecutiveReviewSuccesses: Int
+    var reviewDifficultyAdjustment: Int
 
     init(pieceId: UUID, barProgress: BarProgress) {
         self.pieceId = pieceId.uuidString
@@ -24,6 +28,10 @@ struct BarProgressRecord: Codable, FetchableRecord, PersistableRecord {
         self.totalReps = barProgress.totalReps
         self.nextReviewDate = barProgress.nextReviewDate?.timeIntervalSinceReferenceDate
         self.intervalDays = barProgress.intervalDays
+        self.currentTempo = barProgress.currentTempo
+        self.maxCleanTempo = barProgress.maxCleanTempo
+        self.consecutiveReviewSuccesses = barProgress.consecutiveReviewSuccesses
+        self.reviewDifficultyAdjustment = barProgress.reviewDifficultyAdjustment
     }
 
     func toModel() -> BarProgress {
@@ -35,7 +43,11 @@ struct BarProgressRecord: Codable, FetchableRecord, PersistableRecord {
             successfulReps: successfulReps,
             totalReps: totalReps,
             nextReviewDate: nextReviewDate.map { Date(timeIntervalSinceReferenceDate: $0) },
-            intervalDays: intervalDays
+            intervalDays: intervalDays,
+            currentTempo: currentTempo,
+            maxCleanTempo: maxCleanTempo,
+            consecutiveReviewSuccesses: consecutiveReviewSuccesses,
+            reviewDifficultyAdjustment: reviewDifficultyAdjustment
         )
     }
 }

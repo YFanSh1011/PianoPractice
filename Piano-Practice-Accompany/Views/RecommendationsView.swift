@@ -158,7 +158,7 @@ struct RecommendationsView: View {
                 barsRange: "Bars \(mostOverdue.barNumber)–\(min(mostOverdue.barNumber + 2, totalBars))",
                 tag: tagText,
                 tagColor: Color(hex: "#DC2626"),
-                tempo: max(40, targetBPM - 20)
+                tempo: ProgressTracker.suggestedTempo(for: mostOverdue, targetBPM: targetBPM)
             ))
         }
 
@@ -177,7 +177,7 @@ struct RecommendationsView: View {
                     barsRange: "Bars \(firstDue.barNumber)–\(min(firstDue.barNumber + 2, totalBars))",
                     tag: "Due (\(daysSince)d ago)",
                     tagColor: Color(hex: "#DC2626"),
-                    tempo: max(40, targetBPM - 20)
+                    tempo: ProgressTracker.suggestedTempo(for: firstDue, targetBPM: targetBPM)
                 ))
             }
         }
@@ -197,7 +197,7 @@ struct RecommendationsView: View {
                 barsRange: "Bars \(firstReview.barNumber)–\(min(firstReview.barNumber + 3, totalBars))",
                 tag: "Review (\(firstReview.state.rawValue))",
                 tagColor: Color(hex: "#8B5CF6"),
-                tempo: max(40, targetBPM - 10)
+                tempo: ProgressTracker.suggestedTempo(for: firstReview, targetBPM: targetBPM)
             ))
         }
 
@@ -211,7 +211,7 @@ struct RecommendationsView: View {
                 barsRange: "Bars \(firstWeak.barNumber)–\(min(firstWeak.barNumber + 4, totalBars))",
                 tag: "Weak spot (\(Int(firstWeak.successRate * 100))%)",
                 tagColor: Color(hex: "#F59E0B"),
-                tempo: max(40, targetBPM - 30)
+                tempo: ProgressTracker.suggestedTempo(for: firstWeak, targetBPM: targetBPM)
             ))
         }
 
@@ -220,11 +220,12 @@ struct RecommendationsView: View {
         let newBarNumber = (1...totalBars).first { !practicedBars.contains($0) || barProgress[$0]?.state == .new }
 
         if let firstNew = newBarNumber {
+            // New material: start at 50% of target (same as suggestedTempo for nil maxCleanTempo)
             newSections.append(RecommendedSection(
                 barsRange: "Bars \(firstNew)–\(min(firstNew + 3, totalBars))",
                 tag: "New material",
                 tagColor: Color(hex: "#3B82F6"),
-                tempo: max(40, targetBPM - 40)
+                tempo: max(40, targetBPM / 2)
             ))
         }
 
@@ -240,24 +241,25 @@ struct RecommendationsView: View {
 
         // If we still don't have 3 recommendations, fill with defaults
         if interleaved.isEmpty {
+            let startTempo = max(40, targetBPM / 2)
             interleaved = [
                 RecommendedSection(
                     barsRange: "Bars 1–4",
                     tag: "New material",
                     tagColor: Color(hex: "#3B82F6"),
-                    tempo: max(40, targetBPM - 40)
+                    tempo: startTempo
                 ),
                 RecommendedSection(
                     barsRange: "Bars 5–8",
                     tag: "New material",
                     tagColor: Color(hex: "#3B82F6"),
-                    tempo: max(40, targetBPM - 40)
+                    tempo: startTempo
                 ),
                 RecommendedSection(
                     barsRange: "Bars 9–12",
                     tag: "New material",
                     tagColor: Color(hex: "#3B82F6"),
-                    tempo: max(40, targetBPM - 40)
+                    tempo: startTempo
                 )
             ]
         }

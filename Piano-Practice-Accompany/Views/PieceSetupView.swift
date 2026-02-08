@@ -1,10 +1,13 @@
 import SwiftUI
+import PDFKit
 
 /// Piece setup screen for configuring total bars and target BPM
 struct PieceSetupView: View {
     let piece: MusicPiece
     @State private var totalBars: String = "64"
     @State private var targetBPM: String = "132"
+    @State private var isDetectingBars = false
+    @State private var detectedBarCount: Int? = nil
 
     var onSave: (Int, Int?) -> Void = { _, _ in }
     var onCancel: () -> Void = {}
@@ -24,10 +27,21 @@ struct PieceSetupView: View {
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.xl) {
                     // Total bars field
                     VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-                        Text("Total bars")
-                            .font(.custom(DesignTokens.Typography.fontInterface, size: 14))
-                            .kerning(0.2)
-                            .foregroundColor(DesignTokens.Colors.textSecondary)
+                        HStack(spacing: 8) {
+                            Text("Total bars")
+                                .font(.custom(DesignTokens.Typography.fontInterface, size: 14))
+                                .kerning(0.2)
+                                .foregroundColor(DesignTokens.Colors.textSecondary)
+
+                            if isDetectingBars {
+                                ProgressView()
+                                    .scaleEffect(0.7)
+                            } else if detectedBarCount != nil {
+                                Text("(auto-detected)")
+                                    .font(.custom(DesignTokens.Typography.fontInterface, size: 12))
+                                    .foregroundColor(DesignTokens.Colors.textMuted)
+                            }
+                        }
 
                         TextField("64", text: $totalBars)
                             .font(.custom(DesignTokens.Typography.fontInterface, size: 16))
@@ -107,6 +121,38 @@ struct PieceSetupView: View {
         }
         .padding(DesignTokens.Spacing.xxxl)
         .background(DesignTokens.Colors.bgPrimary)
+        .onAppear {
+            // Pre-fill from existing piece data
+            if let existing = piece.totalBars {
+                totalBars = "\(existing)"
+            }
+            if let existing = piece.targetBPM {
+                targetBPM = "\(existing)"
+            }
+
+            // Auto-detect total bars from PDF if available
+            autoDetectTotalBars()
+        }
+    }
+
+    private func autoDetectTotalBars() {
+        // Only auto-detect if the user hasn't already set totalBars
+        guard piece.totalBars == nil else { return }
+
+        guard let url = PDFFileManager.resolveURL(for: piece.pdfFileName),
+              let pdfDocument = PDFDocument(url: url) else { return }
+
+        isDetectingBars = true
+        Task {
+            let result = await BarDetector.detect(pdfDocument: pdfDocument)
+            await MainActor.run {
+                isDetectingBars = false
+                if result.totalBars > 0 {
+                    detectedBarCount = result.totalBars
+                    totalBars = "\(result.totalBars)"
+                }
+            }
+        }
     }
 }
 

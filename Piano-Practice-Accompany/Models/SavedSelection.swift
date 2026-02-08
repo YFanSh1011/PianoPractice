@@ -10,7 +10,10 @@ struct SavedSelection: Identifiable, Codable {
     var createdDate: Date
 
     var barsRangeText: String {
-        "Bars \(Int(barSelection.y))–\(Int(barSelection.y + barSelection.height))"
+        if let start = barSelection.startBar, let end = barSelection.endBar {
+            return "Bars \(start)–\(end)"
+        }
+        return name
     }
 
     var lastUsedText: String {

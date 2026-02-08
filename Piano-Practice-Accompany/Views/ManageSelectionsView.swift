@@ -132,8 +132,8 @@ struct EditableSelectionItemView: View {
         HStack(spacing: 16) {
             // Left content - name and bars
             VStack(alignment: .leading, spacing: 8) {
-                // Editable name field
-                TextField("Selection name", text: $selection.name, onEditingChanged: { editing in
+                // Editable bars label
+                TextField("e.g., Bars 12–14", text: $selection.name, onEditingChanged: { editing in
                     if editing {
                         onStartEdit()
                     } else {

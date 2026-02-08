@@ -89,6 +89,67 @@ struct RepetitionTracker: View {
     }
 }
 
+// MARK: - Adaptive Repetition Tracker
+/// Shows per-rep outcomes and progress toward stability criterion.
+/// Used by both PracticeView and MultiSegmentPracticeView.
+struct AdaptiveRepetitionTracker: View {
+    let repetitions: [RepetitionOutcome]
+    let consecutiveClean: Int
+    let stabilityCriterion: Int
+    let stabilityReached: Bool
+
+    var body: some View {
+        VStack(alignment: .center, spacing: 16) {
+            Text("REPETITIONS")
+                .font(.custom(DesignTokens.Typography.fontInterface, size: 11))
+                .fontWeight(.medium)
+                .kerning(1.5)
+                .foregroundColor(DesignTokens.Colors.textMuted)
+
+            if repetitions.isEmpty {
+                HStack(spacing: 12) {
+                    ForEach(0..<stabilityCriterion, id: \.self) { _ in
+                        Circle()
+                            .fill(Color.clear)
+                            .frame(width: 24, height: 24)
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(DesignTokens.Colors.borderDefault, lineWidth: 1)
+                            )
+                    }
+                }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(0..<repetitions.count, id: \.self) { index in
+                            Circle()
+                                .fill(repetitions[index].color)
+                                .frame(width: 20, height: 20)
+                                .overlay(
+                                    Circle()
+                                        .strokeBorder(repetitions[index].borderColor, lineWidth: repetitions[index].borderWidth)
+                                )
+                        }
+                    }
+                }
+                .frame(maxWidth: 200)
+            }
+
+            if stabilityReached {
+                Text("Stable! \(stabilityCriterion) clean in a row")
+                    .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                    .kerning(0.3)
+                    .foregroundColor(DesignTokens.Colors.accentPrimary)
+            } else {
+                Text("\(consecutiveClean)/\(stabilityCriterion) consecutive clean")
+                    .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                    .kerning(0.3)
+                    .foregroundColor(DesignTokens.Colors.textSecondary)
+            }
+        }
+    }
+}
+
 #Preview {
     VStack(spacing: 40) {
         RepetitionTracker(
@@ -101,9 +162,11 @@ struct RepetitionTracker: View {
             total: 6
         )
 
-        RepetitionTracker(
-            repetitions: [.clean, .clean, .clean, .clean, .clean, .clean],
-            total: 6
+        AdaptiveRepetitionTracker(
+            repetitions: [.clean, .mixed, .fail, .clean, .clean, .clean],
+            consecutiveClean: 3,
+            stabilityCriterion: 3,
+            stabilityReached: true
         )
     }
     .padding()

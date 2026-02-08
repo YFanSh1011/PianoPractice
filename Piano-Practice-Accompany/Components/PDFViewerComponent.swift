@@ -26,24 +26,27 @@ class PDFViewWithAnnotation: PDFView {
         // Remove all previous annotations
         clearAnnotations()
 
-        // Add new annotation if selection exists
+        // Add new annotation for each region
         guard let selection = selection,
-              let document = workingDocument,
-              let page = document.page(at: selection.pageIndex) else {
+              let document = workingDocument else {
             return
         }
 
-        let annotation = PDFAnnotation(
-            bounds: selection.rect,
-            forType: .highlight,
-            withProperties: nil
-        )
+        for region in selection.regions {
+            guard let page = document.page(at: region.pageIndex) else { continue }
 
-        // Customize appearance to match design tokens
-        annotation.color = UIColor(DesignTokens.Colors.highlightSoft)
+            let annotation = PDFAnnotation(
+                bounds: region.rect,
+                forType: .highlight,
+                withProperties: nil
+            )
 
-        page.addAnnotation(annotation)
-        currentAnnotations.append(annotation)
+            // Customize appearance to match design tokens
+            annotation.color = UIColor(DesignTokens.Colors.highlightSoft)
+
+            page.addAnnotation(annotation)
+            currentAnnotations.append(annotation)
+        }
     }
 
     private func clearAnnotations() {

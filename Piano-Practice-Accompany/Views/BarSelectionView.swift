@@ -1,4 +1,5 @@
 import SwiftUI
+import PDFKit
 
 /// Screen for selecting bars on the PDF before practice
 struct BarSelectionView: View {
@@ -11,7 +12,16 @@ struct BarSelectionView: View {
     @State private var currentPage: Int = 1
     @State private var totalPages: Int = 1
     @State private var showingSavePrompt = false
-    @State private var selectionName = ""
+    @State private var startBarText = ""
+    @State private var endBarText = ""
+
+    // Auto-detect state
+    @State private var useAutoDetect: Bool = true
+    @State private var isDetecting: Bool = false
+    @State private var detectedBars: [DetectedBar]? = nil
+    @State private var detectionResult: BarDetectionResult? = nil
+    @State private var detectionError: String? = nil
+    @State private var selectedBarRange: ClosedRange<Int>? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -56,35 +66,110 @@ struct BarSelectionView: View {
                     .frame(height: 1)
             }
 
-            // Instructions
+            // Mode toggle + instructions
             VStack(spacing: 8) {
-                Text("Drag to select the bars you want to practice")
-                    .font(.custom(DesignTokens.Typography.fontInterface, size: 14))
-                    .foregroundColor(DesignTokens.Colors.textSecondary)
+                // Mode toggle
+                HStack(spacing: 16) {
+                    Picker("Mode", selection: $useAutoDetect) {
+                        Text("Auto-detect").tag(true)
+                        Text("Manual select").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 280)
+
+                    Spacer()
+
+                    // Status info
+                    if useAutoDetect {
+                        if isDetecting {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .scaleEffect(0.8)
+                                Text("Analyzing bars...")
+                                    .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                                    .foregroundColor(DesignTokens.Colors.textMuted)
+                            }
+                        } else if let result = detectionResult {
+                            HStack(spacing: 8) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(DesignTokens.Colors.accentPrimary)
+                                    .font(.system(size: 14))
+                                Text("\(result.totalBars) bars detected")
+                                    .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                                    .foregroundColor(DesignTokens.Colors.textSecondary)
+                            }
+                        } else if let error = detectionError {
+                            HStack(spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundColor(.orange)
+                                    .font(.system(size: 14))
+                                Text(error)
+                                    .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                                    .foregroundColor(DesignTokens.Colors.textMuted)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                }
+
+                // Instructions
+                if useAutoDetect {
+                    if detectedBars != nil && !isDetecting {
+                        Text("Tap a bar to start selection, then tap another to set the range")
+                            .font(.custom(DesignTokens.Typography.fontInterface, size: 14))
+                            .foregroundColor(DesignTokens.Colors.textSecondary)
+                    }
+                } else {
+                    Text("Drag to select the bars you want to practice")
+                        .font(.custom(DesignTokens.Typography.fontInterface, size: 14))
+                        .foregroundColor(DesignTokens.Colors.textSecondary)
+                }
 
                 if selection != nil {
                     HStack(spacing: 16) {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundColor(DesignTokens.Colors.accentPrimary)
-                        Text("Selection saved • Tap 'Done' to continue")
-                            .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
-                            .foregroundColor(DesignTokens.Colors.textMuted)
+
+                        if let range = selectedBarRange, useAutoDetect {
+                            Text("Bars \(range.lowerBound)–\(range.upperBound) selected • Tap 'Done' to continue")
+                                .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                                .foregroundColor(DesignTokens.Colors.textMuted)
+                        } else {
+                            Text("Selection saved • Tap 'Done' to continue")
+                                .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                                .foregroundColor(DesignTokens.Colors.textMuted)
+                        }
                     }
                 }
             }
+            .padding(.horizontal, 32)
             .padding(.vertical, 16)
             .frame(maxWidth: .infinity)
             .background(DesignTokens.Colors.bgSurface)
 
-            // Interactive PDF with page navigation
+            // PDF view area
             ZStack {
-                PDFSelectorWithNavigation(
-                    pdfURL: pdfURL,
-                    selection: $selection,
-                    currentPage: $currentPage,
-                    totalPages: $totalPages
-                )
-                .padding(40)
+                if useAutoDetect, let bars = detectedBars, !bars.isEmpty {
+                    // Auto-detect mode: show PDF with detected bar overlay
+                    AutoDetectPDFView(
+                        pdfURL: pdfURL,
+                        detectedBars: bars,
+                        selectedRange: $selectedBarRange,
+                        selection: $selection,
+                        currentPage: $currentPage,
+                        totalPages: $totalPages
+                    )
+                    .padding(40)
+                } else {
+                    // Manual mode (or detection not complete): show interactive drag selector
+                    PDFSelectorWithNavigation(
+                        pdfURL: pdfURL,
+                        selection: $selection,
+                        currentPage: $currentPage,
+                        totalPages: $totalPages
+                    )
+                    .padding(40)
+                }
             }
             .background(DesignTokens.Colors.bgSurface)
 
@@ -93,6 +178,7 @@ struct BarSelectionView: View {
                 if selection != nil {
                     Button(action: {
                         selection = nil
+                        selectedBarRange = nil
                     }) {
                         HStack(spacing: 8) {
                             Image(systemName: "trash")
@@ -116,24 +202,226 @@ struct BarSelectionView: View {
             .background(DesignTokens.Colors.bgPrimary)
         }
         .background(DesignTokens.Colors.bgPrimary)
+        .onChange(of: useAutoDetect) { _, newValue in
+            if newValue {
+                // Switching to auto-detect — clear manual selection and run detection
+                selection = nil
+                selectedBarRange = nil
+                if detectedBars == nil {
+                    runDetection()
+                }
+            } else {
+                // Switching to manual — clear auto selection
+                selection = nil
+                selectedBarRange = nil
+            }
+        }
+        .onAppear {
+            if useAutoDetect {
+                runDetection()
+            }
+        }
         .sheet(isPresented: $showingSavePrompt) {
             SaveSelectionPrompt(
-                selectionName: $selectionName,
+                startBarText: $startBarText,
+                endBarText: $endBarText,
                 onSave: {
-                    onConfirm(true, selectionName.isEmpty ? nil : selectionName)
+                    let start = startBarText.trimmingCharacters(in: .whitespaces)
+                    let end = endBarText.trimmingCharacters(in: .whitespaces)
+                    let name: String?
+                    if !start.isEmpty && !end.isEmpty {
+                        name = "Bars \(start)–\(end)"
+                    } else if !start.isEmpty {
+                        name = "Bar \(start)"
+                    } else {
+                        name = nil
+                    }
+                    // Store bar numbers into the selection
+                    if let s = Int(start), let e = Int(end) {
+                        selection?.startBar = s
+                        selection?.endBar = e
+                    }
+                    onConfirm(true, name)
                 },
                 onSkip: {
                     onConfirm(false, nil)
                 }
             )
-            .presentationDetents([.height(320)])
+            .presentationDetents([.height(360)])
         }
+        .onChange(of: showingSavePrompt) { _, showing in
+            if showing {
+                // Pre-fill from auto-detected range or selection
+                if let range = selectedBarRange {
+                    startBarText = "\(range.lowerBound)"
+                    endBarText = "\(range.upperBound)"
+                } else if let sel = selection {
+                    startBarText = sel.startBar.map { "\($0)" } ?? ""
+                    endBarText = sel.endBar.map { "\($0)" } ?? ""
+                } else {
+                    startBarText = ""
+                    endBarText = ""
+                }
+            }
+        }
+    }
+
+    private func runDetection() {
+        guard !isDetecting else { return }
+        isDetecting = true
+        detectionError = nil
+
+        guard let pdfDocument = PDFDocument(url: pdfURL) else {
+            isDetecting = false
+            detectionError = "Could not load PDF"
+            return
+        }
+
+        Task {
+            let result = await BarDetector.detect(pdfDocument: pdfDocument)
+
+            await MainActor.run {
+                isDetecting = false
+                detectionResult = result
+
+                if result.bars.isEmpty {
+                    detectionError = result.warnings.first ?? "No bars detected"
+                    detectedBars = nil
+                    // Auto-switch to manual mode
+                    useAutoDetect = false
+                } else {
+                    detectedBars = result.bars
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Auto-Detect PDF View
+
+/// PDF viewer with detected bar overlay for tap selection
+struct AutoDetectPDFView: View {
+    let pdfURL: URL
+    let detectedBars: [DetectedBar]
+    @Binding var selectedRange: ClosedRange<Int>?
+    @Binding var selection: BarSelection?
+    @Binding var currentPage: Int
+    @Binding var totalPages: Int
+
+    @State private var pdfDocument: PDFDocument?
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                // PDF rendered as image (non-interactive, just display)
+                if let pdfDocument = pdfDocument,
+                   let page = pdfDocument.page(at: currentPage - 1) {
+                    PDFPageImageView(page: page)
+
+                    // Overlay with detected bars for current page
+                    let pageBars = detectedBars.filter { $0.pageIndex == currentPage - 1 }
+                    if !pageBars.isEmpty {
+                        DetectedBarOverlay(
+                            detectedBars: pageBars,
+                            pdfPage: page,
+                            viewSize: geometry.size,
+                            selectedRange: $selectedRange,
+                            onSelectionChanged: { newSelection in
+                                selection = newSelection
+                            }
+                        )
+                    }
+                }
+
+                // Page navigation arrows
+                HStack {
+                    if currentPage > 1 {
+                        Button(action: {
+                            currentPage -= 1
+                        }) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 32, weight: .light))
+                                .foregroundColor(DesignTokens.Colors.textSecondary)
+                                .frame(width: 64, height: 120)
+                                .background(DesignTokens.Colors.bgPrimary.opacity(0.9))
+                                .cornerRadius(DesignTokens.Radius.md)
+                                .shadow(color: Color.black.opacity(0.1), radius: 8, x: 0, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.leading, 20)
+                    }
+
+                    Spacer()
+
+                    if currentPage < totalPages {
+                        Button(action: {
+                            currentPage += 1
+                        }) {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 32, weight: .light))
+                                .foregroundColor(DesignTokens.Colors.textSecondary)
+                                .frame(width: 64, height: 120)
+                                .background(DesignTokens.Colors.bgPrimary.opacity(0.9))
+                                .cornerRadius(DesignTokens.Radius.md)
+                                .shadow(color: Color.black.opacity(0.1), radius: 8, x: 0, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, 20)
+                    }
+                }
+
+                // Page indicator
+                VStack {
+                    Spacer()
+                    if totalPages > 1 {
+                        Text("Page \(currentPage) of \(totalPages)")
+                            .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                            .foregroundColor(DesignTokens.Colors.textMuted)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(DesignTokens.Colors.bgPrimary.opacity(0.9))
+                            .cornerRadius(DesignTokens.Radius.sm)
+                            .padding(.bottom, 20)
+                    }
+                }
+            }
+        }
+        .onAppear {
+            pdfDocument = PDFDocument(url: pdfURL)
+            totalPages = pdfDocument?.pageCount ?? 1
+        }
+    }
+}
+
+/// Renders a single PDF page as an image
+struct PDFPageImageView: View {
+    let page: PDFPage
+
+    var body: some View {
+        GeometryReader { geometry in
+            let pageBounds = page.bounds(for: .mediaBox)
+            let image = page.thumbnail(of: fitSize(pageBounds.size, into: geometry.size), for: .mediaBox)
+
+            Image(uiImage: image)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.white)
+        }
+    }
+
+    private func fitSize(_ pageSize: CGSize, into viewSize: CGSize) -> CGSize {
+        let scaleX = viewSize.width / pageSize.width
+        let scaleY = viewSize.height / pageSize.height
+        let scale = min(scaleX, scaleY)
+        return CGSize(width: pageSize.width * scale, height: pageSize.height * scale)
     }
 }
 
 /// Prompt asking user if they want to save the selection
 struct SaveSelectionPrompt: View {
-    @Binding var selectionName: String
+    @Binding var startBarText: String
+    @Binding var endBarText: String
     @Environment(\.dismiss) var dismiss
 
     var onSave: () -> Void
@@ -154,21 +442,41 @@ struct SaveSelectionPrompt: View {
                     .multilineTextAlignment(.center)
             }
 
-            // Name input
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Name (optional)")
-                    .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
-                    .foregroundColor(DesignTokens.Colors.textSecondary)
+            // Bars input — two fields
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Start Bar")
+                        .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                        .foregroundColor(DesignTokens.Colors.textSecondary)
 
-                TextField("e.g., Tricky passage in bars 12-14", text: $selectionName)
-                    .font(.custom(DesignTokens.Typography.fontInterface, size: 15))
-                    .padding(12)
-                    .background(DesignTokens.Colors.bgSurface)
-                    .cornerRadius(DesignTokens.Radius.sm)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                            .strokeBorder(DesignTokens.Colors.borderDefault, lineWidth: 1)
-                    )
+                    TextField("e.g., 12", text: $startBarText)
+                        .keyboardType(.numberPad)
+                        .font(.custom(DesignTokens.Typography.fontMono, size: 15))
+                        .padding(12)
+                        .background(DesignTokens.Colors.bgSurface)
+                        .cornerRadius(DesignTokens.Radius.sm)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                                .strokeBorder(DesignTokens.Colors.borderDefault, lineWidth: 1)
+                        )
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("End Bar")
+                        .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                        .foregroundColor(DesignTokens.Colors.textSecondary)
+
+                    TextField("e.g., 14", text: $endBarText)
+                        .keyboardType(.numberPad)
+                        .font(.custom(DesignTokens.Typography.fontMono, size: 15))
+                        .padding(12)
+                        .background(DesignTokens.Colors.bgSurface)
+                        .cornerRadius(DesignTokens.Radius.sm)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                                .strokeBorder(DesignTokens.Colors.borderDefault, lineWidth: 1)
+                        )
+                }
             }
 
             // Actions

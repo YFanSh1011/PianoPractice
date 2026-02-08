@@ -13,7 +13,7 @@ class DataManager: ObservableObject {
     @Published var barProgress: [UUID: [Int: BarProgress]] = [:]
     @Published var savedSelections: [UUID: [SavedSelection]] = [:]
 
-    private let api: any PracticeAPIProtocol
+    private let api: GRDBPracticeAPI
 
     private init() {
         let database = AppDatabase.makeShared()
@@ -23,7 +23,7 @@ class DataManager: ObservableObject {
         }
     }
 
-    init(api: any PracticeAPIProtocol) {
+    init(api: GRDBPracticeAPI) {
         self.api = api
         Task { [weak self] in
             await self?.loadAllData()

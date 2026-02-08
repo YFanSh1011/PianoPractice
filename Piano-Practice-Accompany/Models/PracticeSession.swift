@@ -1,7 +1,7 @@
 import Foundation
 
 /// Represents a practice segment (a specific section to practice)
-struct PracticeSegment: Identifiable, Codable {
+struct PracticeSegment: Identifiable, Codable, Sendable {
     let id: UUID
     let barsRange: String
     let tempo: Int
@@ -18,7 +18,7 @@ struct PracticeSegment: Identifiable, Codable {
 }
 
 /// Represents a piano practice session
-struct PracticeSession: Identifiable, Codable {
+struct PracticeSession: Identifiable, Codable, Sendable {
     let id: UUID
     let piece: MusicPiece
     let barsRange: String
@@ -43,7 +43,7 @@ struct PracticeSession: Identifiable, Codable {
 }
 
 /// Represents a music piece to practice
-struct MusicPiece: Identifiable, Codable {
+struct MusicPiece: Identifiable, Codable, Sendable {
     let id: UUID
     let composer: String
     let title: String

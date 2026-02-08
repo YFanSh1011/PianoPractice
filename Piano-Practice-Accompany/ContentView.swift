@@ -20,12 +20,11 @@ enum AppScreen {
     case practice
     case multiSegmentPractice
     case practiceSummary
-    case pdfAssignment
 }
 
 struct ContentView: View {
     @StateObject private var dataManager = DataManager.shared
-    @State private var currentScreen: AppScreen = .launch
+    @State private var currentScreen: AppScreen = .library
     @State private var currentSession: PracticeSession = .mock
     @State private var tempBarSelection: BarSelection?
     @State private var selectedDuration: Int = 30
@@ -51,10 +50,7 @@ struct ContentView: View {
                 LibraryView(
                     dataManager: dataManager,
                     onClose: {
-                        currentScreen = .launch
-                    },
-                    onImport: {
-                        print("Import piece")
+                        currentScreen = .library
                     },
                     onOpen: { piece in
                         // Create a practice session for the selected piece
@@ -96,7 +92,7 @@ struct ContentView: View {
                             segmentCount: 0,
                             segments: []
                         )
-                        currentScreen = .pdfAssignment
+                        currentScreen = .pieceSetup
                     }
                 )
 
@@ -134,7 +130,7 @@ struct ContentView: View {
                         currentScreen = .recommendations
                     },
                     onBack: {
-                        currentScreen = .launch
+                        currentScreen = .library
                     }
                 )
 
@@ -198,19 +194,19 @@ struct ContentView: View {
                 )
 
             case .barSelection:
-                if let pdfURL = Bundle.main.url(forResource: "To Where She Flies - Columbina Trailer - HoyoMix", withExtension: "pdf") {
+                if let pdfURL = PDFFileManager.resolveURL(for: currentSession.piece.pdfFileName) {
                     BarSelectionView(
                         pdfURL: pdfURL,
                         pieceTitle: currentSession.piece.fullTitle,
                         selection: $tempBarSelection,
                         onConfirm: { shouldSave, name in
+                            let barsRange = name ?? "Selection \(dataManager.getSavedSelections(for: currentSession.piece.id).count + 1)"
+
                             // Save the new selection if user chose to
                             if shouldSave, let barSelection = tempBarSelection {
-                                let defaultName = "Selection \(dataManager.getSavedSelections(for: currentSession.piece.id).count + 1)"
-                                let selectionName = name ?? defaultName
                                 let newSelection = SavedSelection(
                                     pieceId: currentSession.piece.id,
-                                    name: selectionName,
+                                    name: barsRange,
                                     barSelection: barSelection
                                 )
                                 dataManager.addSavedSelection(newSelection)
@@ -220,7 +216,7 @@ struct ContentView: View {
                             if let barSelection = tempBarSelection {
                                 currentSession = PracticeSession(
                                     piece: currentSession.piece,
-                                    barsRange: currentSession.barsRange,
+                                    barsRange: barsRange,
                                     tempo: currentSession.tempo,
                                     reason: currentSession.reason,
                                     estimatedDuration: "~\(selectedDuration) minutes",
@@ -238,13 +234,13 @@ struct ContentView: View {
                 }
 
             case .practice:
-                if let pdfURL = Bundle.main.url(forResource: "To Where She Flies - Columbina Trailer - HoyoMix", withExtension: "pdf") {
+                if let pdfURL = PDFFileManager.resolveURL(for: currentSession.piece.pdfFileName) {
                     PracticeView(
                         dataManager: dataManager,
                         session: currentSession,
                         pdfURL: pdfURL,
                         onExit: {
-                            currentScreen = .launch
+                            currentScreen = .library
                         },
                         onComplete: {
                             currentScreen = .practiceSummary
@@ -254,10 +250,10 @@ struct ContentView: View {
                     VStack {
                         Text("PDF not found")
                             .foregroundColor(.red)
-                        Text("Expected: To Where She Flies - Columbina Trailer - HoyoMix.pdf")
+                        Text("No PDF assigned to this piece.")
                             .font(.caption)
                         Button("Back") {
-                            currentScreen = .launch
+                            currentScreen = .library
                         }
                     }
                 }
@@ -284,18 +280,18 @@ struct ContentView: View {
                         currentScreen = .pieceProgress
                     },
                     onDone: {
-                        currentScreen = .launch
+                        currentScreen = .library
                     }
                 )
 
             case .multiSegmentPractice:
-                if let pdfURL = Bundle.main.url(forResource: "To Where She Flies - Columbina Trailer - HoyoMix", withExtension: "pdf") {
+                if let pdfURL = PDFFileManager.resolveURL(for: currentSession.piece.pdfFileName) {
                     MultiSegmentPracticeView(
                         dataManager: dataManager,
                         session: currentSession,
                         pdfURL: pdfURL,
                         onExit: {
-                            currentScreen = .launch
+                            currentScreen = .library
                         },
                         onComplete: {
                             currentScreen = .practiceSummary
@@ -303,21 +299,6 @@ struct ContentView: View {
                     )
                 }
 
-            case .pdfAssignment:
-                PDFAssignmentView(
-                    dataManager: dataManager,
-                    piece: currentSession.piece,
-                    onSave: { fileName in
-                        // Update piece with new PDF
-                        var updatedPiece = currentSession.piece
-                        updatedPiece.pdfFileName = fileName
-                        dataManager.updatePiece(updatedPiece)
-                        currentScreen = .library
-                    },
-                    onCancel: {
-                        currentScreen = .library
-                    }
-                )
             }
         }
     }

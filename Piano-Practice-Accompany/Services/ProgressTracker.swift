@@ -10,6 +10,10 @@ struct BarProgress: Codable {
     var totalReps: Int
     var nextReviewDate: Date?
     var intervalDays: Double
+    var currentTempo: Int?
+    var maxCleanTempo: Int?
+    var consecutiveReviewSuccesses: Int
+    var reviewDifficultyAdjustment: Int
 
     var successRate: Double {
         guard totalReps > 0 else { return 0 }
@@ -27,10 +31,52 @@ struct BarProgress: Codable {
         guard let reviewDate = nextReviewDate else { return 0 }
         return Calendar.current.dateComponents([.day], from: reviewDate, to: Date()).day ?? 0
     }
+
+    init(barNumber: Int, state: ProgressState, practiceCount: Int, lastPracticed: Date?, successfulReps: Int, totalReps: Int, nextReviewDate: Date?, intervalDays: Double, currentTempo: Int? = nil, maxCleanTempo: Int? = nil, consecutiveReviewSuccesses: Int = 0, reviewDifficultyAdjustment: Int = 0) {
+        self.barNumber = barNumber
+        self.state = state
+        self.practiceCount = practiceCount
+        self.lastPracticed = lastPracticed
+        self.successfulReps = successfulReps
+        self.totalReps = totalReps
+        self.nextReviewDate = nextReviewDate
+        self.intervalDays = intervalDays
+        self.currentTempo = currentTempo
+        self.maxCleanTempo = maxCleanTempo
+        self.consecutiveReviewSuccesses = consecutiveReviewSuccesses
+        self.reviewDifficultyAdjustment = reviewDifficultyAdjustment
+    }
 }
 
 /// Manages progress tracking and state transitions for individual bars
 class ProgressTracker {
+
+    /// Adaptive stability criterion based on bar state
+    static func stabilityCriterion(for bar: BarProgress) -> Int {
+        let base: Int
+        switch bar.state {
+        case .new:       base = 5
+        case .learning:  base = 4
+        case .stable:    base = 3
+        case .mastered:  base = 2
+        }
+        return min(base + bar.reviewDifficultyAdjustment, 5)
+    }
+
+    /// Suggested practice tempo based on historical data
+    static func suggestedTempo(for bar: BarProgress, targetBPM: Int) -> Int {
+        guard let maxClean = bar.maxCleanTempo else {
+            return max(40, targetBPM / 2)
+        }
+
+        if bar.consecutiveReviewSuccesses >= 2 {
+            let bump = max(5, Int(Double(maxClean) * 0.1))
+            let suggested = min(maxClean + bump, targetBPM)
+            return (suggested / 5) * 5
+        }
+
+        return maxClean
+    }
 
     /// Calculate progress state based on practice history
     static func calculateBarState(bar: BarProgress) -> ProgressState {
@@ -64,23 +110,61 @@ class ProgressTracker {
     }
 
     /// Update bar progress after a practice repetition
-    static func updateBarProgress(bar: BarProgress, outcome: String) -> BarProgress {
+    static func updateBarProgress(bar: BarProgress, outcome: String, tempo: Int? = nil, maxConsecutiveClean: Int? = nil, criterion: Int? = nil) -> BarProgress {
         var updatedBar = bar
+
+        // Save practice tempo
+        if let tempo = tempo {
+            updatedBar.currentTempo = tempo
+        }
+
+        // Determine effective outcome using partial credit
+        let effectiveOutcome: String
+        if let maxClean = maxConsecutiveClean, let crit = criterion, crit > 0 {
+            let completionRatio = Double(maxClean) / Double(crit)
+            if completionRatio >= 1.0 {
+                effectiveOutcome = "Clean"
+            } else if completionRatio >= 0.5 {
+                effectiveOutcome = "Partial"
+            } else {
+                effectiveOutcome = outcome
+            }
+        } else {
+            effectiveOutcome = outcome
+        }
+
         updatedBar.practiceCount += 1
         updatedBar.totalReps += 1
         updatedBar.lastPracticed = Date()
 
-        // Count successful repetitions (Clean outcomes)
-        if outcome == "Clean" {
+        // Count successful repetitions (Clean or Partial outcomes)
+        if effectiveOutcome == "Clean" || effectiveOutcome == "Partial" {
             updatedBar.successfulReps += 1
         }
 
-        // Recalculate state based on new data
+        // Update tempo tracking
+        if effectiveOutcome == "Clean", let tempo = tempo {
+            if tempo > (updatedBar.maxCleanTempo ?? 0) {
+                updatedBar.maxCleanTempo = tempo
+            }
+            updatedBar.consecutiveReviewSuccesses += 1
+        } else if effectiveOutcome != "Clean" && effectiveOutcome != "Partial" {
+            updatedBar.consecutiveReviewSuccesses = 0
+        }
+
+        // Failed review increases difficulty adjustment
         let previousState = bar.state
+        if (previousState == .stable || previousState == .mastered) && effectiveOutcome != "Clean" && effectiveOutcome != "Partial" {
+            updatedBar.reviewDifficultyAdjustment = min(updatedBar.reviewDifficultyAdjustment + 1, 3)
+        } else if effectiveOutcome == "Clean" {
+            updatedBar.reviewDifficultyAdjustment = max(updatedBar.reviewDifficultyAdjustment - 1, 0)
+        }
+
+        // Recalculate state based on new data
         updatedBar.state = calculateBarState(bar: updatedBar)
 
         // Compute next review date using SM2-inspired algorithm
-        updatedBar = computeNextReview(bar: updatedBar, outcome: outcome, previousState: previousState)
+        updatedBar = computeNextReview(bar: updatedBar, outcome: effectiveOutcome, previousState: previousState)
 
         return updatedBar
     }
@@ -102,6 +186,10 @@ class ProgressTracker {
                 let newInterval = max(1.0, bar.intervalDays * 2.0)
                 // Cap learning intervals at 7 days
                 updatedBar.intervalDays = min(newInterval, 7.0)
+            } else if outcome == "Partial" {
+                // Partial: modest interval expansion (×1.3)
+                let newInterval = max(1.0, bar.intervalDays * 1.3)
+                updatedBar.intervalDays = min(newInterval, 5.0)
             } else {
                 // Fail or Mixed: reset interval to 1 day
                 updatedBar.intervalDays = 1.0
@@ -113,6 +201,10 @@ class ProgressTracker {
                 // Stable bars: review in 7–14 days
                 let newInterval = max(7.0, bar.intervalDays * 1.5)
                 updatedBar.intervalDays = min(newInterval, 14.0)
+            } else if outcome == "Partial" {
+                // Partial: modest expansion, stay in current range
+                let newInterval = max(5.0, bar.intervalDays * 1.3)
+                updatedBar.intervalDays = min(newInterval, 10.0)
             } else {
                 // Regression risk: tighten review to 3 days
                 updatedBar.intervalDays = 3.0
@@ -124,6 +216,10 @@ class ProgressTracker {
                 // Mastered bars: review in 21–42 days
                 let newInterval = max(21.0, bar.intervalDays * 1.5)
                 updatedBar.intervalDays = min(newInterval, 42.0)
+            } else if outcome == "Partial" {
+                // Partial: keep interval moderate
+                let newInterval = max(14.0, bar.intervalDays * 1.3)
+                updatedBar.intervalDays = min(newInterval, 28.0)
             } else {
                 // Regression risk: tighten review to 7 days
                 updatedBar.intervalDays = 7.0

@@ -8,10 +8,24 @@ struct BarProgress: Codable {
     var lastPracticed: Date?
     var successfulReps: Int
     var totalReps: Int
+    var nextReviewDate: Date?
+    var intervalDays: Double
 
     var successRate: Double {
         guard totalReps > 0 else { return 0 }
         return Double(successfulReps) / Double(totalReps)
+    }
+
+    /// Whether this bar is due for review (nextReviewDate <= today)
+    var isDueForReview: Bool {
+        guard let reviewDate = nextReviewDate else { return false }
+        return reviewDate <= Date()
+    }
+
+    /// How many days overdue this bar is (negative means not yet due)
+    var daysOverdue: Int {
+        guard let reviewDate = nextReviewDate else { return 0 }
+        return Calendar.current.dateComponents([.day], from: reviewDate, to: Date()).day ?? 0
     }
 }
 
@@ -62,7 +76,60 @@ class ProgressTracker {
         }
 
         // Recalculate state based on new data
+        let previousState = bar.state
         updatedBar.state = calculateBarState(bar: updatedBar)
+
+        // Compute next review date using SM2-inspired algorithm
+        updatedBar = computeNextReview(bar: updatedBar, outcome: outcome, previousState: previousState)
+
+        return updatedBar
+    }
+
+    /// SM2-inspired spaced repetition interval computation
+    static func computeNextReview(bar: BarProgress, outcome: String, previousState: ProgressState) -> BarProgress {
+        var updatedBar = bar
+        let now = Date()
+
+        switch updatedBar.state {
+        case .new:
+            // Shouldn't happen after practice, but just in case
+            updatedBar.nextReviewDate = nil
+            updatedBar.intervalDays = 0
+
+        case .learning:
+            if outcome == "Clean" {
+                // Success: expand interval (double previous, min 1 day)
+                let newInterval = max(1.0, bar.intervalDays * 2.0)
+                // Cap learning intervals at 7 days
+                updatedBar.intervalDays = min(newInterval, 7.0)
+            } else {
+                // Fail or Mixed: reset interval to 1 day
+                updatedBar.intervalDays = 1.0
+            }
+            updatedBar.nextReviewDate = Calendar.current.date(byAdding: .day, value: Int(updatedBar.intervalDays), to: now)
+
+        case .stable:
+            if outcome == "Clean" {
+                // Stable bars: review in 7–14 days
+                let newInterval = max(7.0, bar.intervalDays * 1.5)
+                updatedBar.intervalDays = min(newInterval, 14.0)
+            } else {
+                // Regression risk: tighten review to 3 days
+                updatedBar.intervalDays = 3.0
+            }
+            updatedBar.nextReviewDate = Calendar.current.date(byAdding: .day, value: Int(updatedBar.intervalDays), to: now)
+
+        case .mastered:
+            if outcome == "Clean" {
+                // Mastered bars: review in 21–42 days
+                let newInterval = max(21.0, bar.intervalDays * 1.5)
+                updatedBar.intervalDays = min(newInterval, 42.0)
+            } else {
+                // Regression risk: tighten review to 7 days
+                updatedBar.intervalDays = 7.0
+            }
+            updatedBar.nextReviewDate = Calendar.current.date(byAdding: .day, value: Int(updatedBar.intervalDays), to: now)
+        }
 
         return updatedBar
     }
@@ -78,7 +145,9 @@ class ProgressTracker {
                 practiceCount: 0,
                 lastPracticed: nil,
                 successfulReps: 0,
-                totalReps: 0
+                totalReps: 0,
+                nextReviewDate: nil,
+                intervalDays: 0
             )
         }
 

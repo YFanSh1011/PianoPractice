@@ -1,6 +1,7 @@
 import Foundation
 
 /// Manages persistence and loading of app data
+@MainActor
 class DataManager: ObservableObject {
     static let shared = DataManager()
 
@@ -12,156 +13,183 @@ class DataManager: ObservableObject {
     @Published var barProgress: [UUID: [Int: BarProgress]] = [:]
     @Published var savedSelections: [UUID: [SavedSelection]] = [:]
 
-    private let userDefaults = UserDefaults.standard
+    private let api: any PracticeAPIProtocol
 
-    // UserDefaults keys
-    private enum Keys {
+    private init() {
+        let database = AppDatabase.makeShared()
+        self.api = GRDBPracticeAPI(database: database)
+        Task { [weak self] in
+            await self?.loadAllData()
+        }
+    }
+
+    init(api: any PracticeAPIProtocol) {
+        self.api = api
+        Task { [weak self] in
+            await self?.loadAllData()
+        }
+    }
+
+    // MARK: - Loading
+
+    func loadAllData() {
+        Task {
+            do {
+                try await api.seedIfNeeded()
+                try await migrateFromUserDefaultsIfNeeded()
+
+                let fetchedPieces = try await api.fetchAllPieces()
+                let fetchedLogs = try await api.fetchAllLogs()
+
+                self.pieces = fetchedPieces
+                self.practiceLogs = fetchedLogs
+
+                // Load progress for all pieces
+                var progressDict: [UUID: PieceProgress] = [:]
+                var barProgressDict: [UUID: [Int: BarProgress]] = [:]
+                var selectionsDict: [UUID: [SavedSelection]] = [:]
+                var sessionsDict: [UUID: PracticeSession] = [:]
+
+                for piece in fetchedPieces {
+                    if let progress = try await api.fetchProgress(forPieceId: piece.id) {
+                        progressDict[piece.id] = progress
+                    }
+                    let bars = try await api.fetchBarProgress(forPieceId: piece.id)
+                    if !bars.isEmpty {
+                        barProgressDict[piece.id] = bars
+                    }
+                    let selections = try await api.fetchSavedSelections(forPieceId: piece.id)
+                    if !selections.isEmpty {
+                        selectionsDict[piece.id] = selections
+                    }
+                    if let session = try await api.fetchSession(forPieceId: piece.id) {
+                        sessionsDict[piece.id] = session
+                    }
+                }
+
+                self.pieceProgress = progressDict
+                self.barProgress = barProgressDict
+                self.savedSelections = selectionsDict
+                self.savedSessions = sessionsDict
+            } catch {
+                print("Failed to load data: \(error)")
+            }
+        }
+    }
+
+    // MARK: - UserDefaults Migration
+
+    private enum LegacyKeys {
         static let pieces = "saved_pieces"
         static let practiceLogs = "practice_logs"
         static let pieceProgress = "piece_progress"
         static let savedSessions = "saved_sessions"
         static let barProgress = "bar_progress"
         static let savedSelections = "saved_selections"
+        static let migrated = "legacy_data_migrated_to_sqlite"
     }
 
-    private init() {
-        loadAllData()
-    }
+    private func migrateFromUserDefaultsIfNeeded() async throws {
+        let userDefaults = UserDefaults.standard
+        guard !userDefaults.bool(forKey: LegacyKeys.migrated) else { return }
 
-    // MARK: - Loading
+        let decoder = JSONDecoder()
 
-    func loadAllData() {
-        loadPieces()
-        loadPracticeLogs()
-        loadPieceProgress()
-        loadSavedSessions()
-        loadBarProgress()
-        loadSavedSelections()
-    }
+        // Migrate pieces
+        if let data = userDefaults.data(forKey: LegacyKeys.pieces),
+           let decoded = try? decoder.decode([MusicPiece].self, from: data),
+           !decoded.isEmpty {
+            for piece in decoded {
+                try await api.createPiece(piece)
+            }
 
-    private func loadPieces() {
-        if let data = userDefaults.data(forKey: Keys.pieces),
-           let decoded = try? JSONDecoder().decode([MusicPiece].self, from: data) {
-            pieces = decoded
-        } else {
-            // First launch - use mock data
-            pieces = MusicPiece.libraryPieces
-            savePieces()
+            // Migrate practice logs
+            if let logData = userDefaults.data(forKey: LegacyKeys.practiceLogs),
+               let logs = try? decoder.decode([PracticeLogEntry].self, from: logData) {
+                for log in logs {
+                    try await api.createLog(log)
+                }
+            }
+
+            // Migrate piece progress
+            if let progressData = userDefaults.data(forKey: LegacyKeys.pieceProgress),
+               let progresses = try? decoder.decode([UUID: PieceProgress].self, from: progressData) {
+                for (_, progress) in progresses {
+                    try await api.upsertProgress(progress)
+                }
+            }
+
+            // Migrate bar progress
+            if let barData = userDefaults.data(forKey: LegacyKeys.barProgress),
+               let allBars = try? decoder.decode([UUID: [Int: BarProgress]].self, from: barData) {
+                for (pieceId, bars) in allBars {
+                    try await api.upsertBarProgress(forPieceId: pieceId, bars: bars)
+                }
+            }
+
+            // Migrate saved sessions
+            if let sessionData = userDefaults.data(forKey: LegacyKeys.savedSessions),
+               let sessions = try? decoder.decode([UUID: PracticeSession].self, from: sessionData) {
+                for (_, session) in sessions {
+                    try await api.upsertSession(session)
+                }
+            }
+
+            // Migrate saved selections
+            if let selData = userDefaults.data(forKey: LegacyKeys.savedSelections),
+               let allSelections = try? decoder.decode([UUID: [SavedSelection]].self, from: selData) {
+                for (_, selections) in allSelections {
+                    for selection in selections {
+                        try await api.createSavedSelection(selection)
+                    }
+                }
+            }
+
+            // Clear legacy keys
+            userDefaults.removeObject(forKey: LegacyKeys.pieces)
+            userDefaults.removeObject(forKey: LegacyKeys.practiceLogs)
+            userDefaults.removeObject(forKey: LegacyKeys.pieceProgress)
+            userDefaults.removeObject(forKey: LegacyKeys.savedSessions)
+            userDefaults.removeObject(forKey: LegacyKeys.barProgress)
+            userDefaults.removeObject(forKey: LegacyKeys.savedSelections)
         }
-    }
 
-    private func loadPracticeLogs() {
-        if let data = userDefaults.data(forKey: Keys.practiceLogs),
-           let decoded = try? JSONDecoder().decode([PracticeLogEntry].self, from: data) {
-            practiceLogs = decoded
-        } else {
-            // First launch - use mock data
-            practiceLogs = PracticeLogEntry.mockEntries
-            savePracticeLogs()
-        }
-    }
-
-    private func loadPieceProgress() {
-        if let data = userDefaults.data(forKey: Keys.pieceProgress),
-           let decoded = try? JSONDecoder().decode([UUID: PieceProgress].self, from: data) {
-            pieceProgress = decoded
-        } else {
-            // First launch - initialize with mock progress for Chopin piece
-            pieceProgress = [
-                MusicPiece.chopinNocturne.id: .chopinProgress
-            ]
-            savePieceProgress()
-        }
-    }
-
-    private func loadSavedSessions() {
-        if let data = userDefaults.data(forKey: Keys.savedSessions),
-           let decoded = try? JSONDecoder().decode([UUID: PracticeSession].self, from: data) {
-            savedSessions = decoded
-        }
-    }
-
-    private func loadBarProgress() {
-        if let data = userDefaults.data(forKey: Keys.barProgress),
-           let decoded = try? JSONDecoder().decode([UUID: [Int: BarProgress]].self, from: data) {
-            barProgress = decoded
-        }
-    }
-
-    private func loadSavedSelections() {
-        if let data = userDefaults.data(forKey: Keys.savedSelections),
-           let decoded = try? JSONDecoder().decode([UUID: [SavedSelection]].self, from: data) {
-            savedSelections = decoded
-        } else {
-            // First launch - initialize with mock selections for Chopin piece
-            savedSelections = [
-                SavedSelection.chopinNocturneId: SavedSelection.mockSelections
-            ]
-            saveSavedSelections()
-        }
-    }
-
-    // MARK: - Saving
-
-    func savePieces() {
-        if let encoded = try? JSONEncoder().encode(pieces) {
-            userDefaults.set(encoded, forKey: Keys.pieces)
-        }
-    }
-
-    func savePracticeLogs() {
-        if let encoded = try? JSONEncoder().encode(practiceLogs) {
-            userDefaults.set(encoded, forKey: Keys.practiceLogs)
-        }
-    }
-
-    func savePieceProgress() {
-        if let encoded = try? JSONEncoder().encode(pieceProgress) {
-            userDefaults.set(encoded, forKey: Keys.pieceProgress)
-        }
-    }
-
-    func saveSavedSessions() {
-        if let encoded = try? JSONEncoder().encode(savedSessions) {
-            userDefaults.set(encoded, forKey: Keys.savedSessions)
-        }
-    }
-
-    func saveBarProgress() {
-        if let encoded = try? JSONEncoder().encode(barProgress) {
-            userDefaults.set(encoded, forKey: Keys.barProgress)
-        }
-    }
-
-    func saveSavedSelections() {
-        if let encoded = try? JSONEncoder().encode(savedSelections) {
-            userDefaults.set(encoded, forKey: Keys.savedSelections)
-        }
+        userDefaults.set(true, forKey: LegacyKeys.migrated)
     }
 
     // MARK: - Music Piece Operations
 
     func addPiece(_ piece: MusicPiece) {
         pieces.append(piece)
-        savePieces()
 
         // Initialize progress for new piece
         if let totalBars = piece.totalBars {
             initializeBarProgress(for: piece.id, totalBars: totalBars)
 
-            pieceProgress[piece.id] = PieceProgress(
+            let progress = PieceProgress(
                 pieceId: piece.id,
                 totalBars: totalBars,
                 newBars: totalBars
             )
-            savePieceProgress()
+            pieceProgress[piece.id] = progress
+
+            Task {
+                try? await api.createPiece(piece)
+                try? await api.upsertProgress(progress)
+            }
+        } else {
+            Task {
+                try? await api.createPiece(piece)
+            }
         }
     }
 
     func updatePiece(_ piece: MusicPiece) {
         if let index = pieces.firstIndex(where: { $0.id == piece.id }) {
             pieces[index] = piece
-            savePieces()
+            Task {
+                try? await api.updatePiece(piece)
+            }
         }
     }
 
@@ -169,10 +197,13 @@ class DataManager: ObservableObject {
         pieces.removeAll { $0.id == piece.id }
         practiceLogs.removeAll { $0.pieceId == piece.id }
         pieceProgress.removeValue(forKey: piece.id)
+        barProgress.removeValue(forKey: piece.id)
+        savedSelections.removeValue(forKey: piece.id)
+        savedSessions.removeValue(forKey: piece.id)
 
-        savePieces()
-        savePracticeLogs()
-        savePieceProgress()
+        Task {
+            try? await api.deletePiece(id: piece.id)
+        }
     }
 
     func setFocusPiece(_ piece: MusicPiece) {
@@ -186,18 +217,24 @@ class DataManager: ObservableObject {
             pieces[index].isFocus = true
         }
 
-        savePieces()
+        Task {
+            for p in pieces {
+                try? await api.updatePiece(p)
+            }
+        }
     }
 
     func updatePieceSetup(pieceId: UUID, totalBars: Int, targetBPM: Int?) {
         if let index = pieces.firstIndex(where: { $0.id == pieceId }) {
             pieces[index].totalBars = totalBars
             pieces[index].targetBPM = targetBPM
-            savePieces()
+
+            let updatedPiece = pieces[index]
 
             // Initialize or update progress with new total
+            let progress: PieceProgress
             if let existingProgress = pieceProgress[pieceId] {
-                pieceProgress[pieceId] = PieceProgress(
+                progress = PieceProgress(
                     pieceId: pieceId,
                     totalBars: totalBars,
                     newBars: existingProgress.newBars,
@@ -206,13 +243,18 @@ class DataManager: ObservableObject {
                     masteredBars: existingProgress.masteredBars
                 )
             } else {
-                pieceProgress[pieceId] = PieceProgress(
+                progress = PieceProgress(
                     pieceId: pieceId,
                     totalBars: totalBars,
                     newBars: totalBars
                 )
             }
-            savePieceProgress()
+            pieceProgress[pieceId] = progress
+
+            Task {
+                try? await api.updatePiece(updatedPiece)
+                try? await api.upsertProgress(progress)
+            }
         }
     }
 
@@ -220,12 +262,20 @@ class DataManager: ObservableObject {
 
     func addPracticeLog(_ entry: PracticeLogEntry) {
         practiceLogs.insert(entry, at: 0) // Add to beginning for newest first
-        savePracticeLogs()
 
         // Update last practiced date for piece
         if let index = pieces.firstIndex(where: { $0.id == entry.pieceId }) {
             pieces[index].lastPracticed = entry.date
-            savePieces()
+            let updatedPiece = pieces[index]
+
+            Task {
+                try? await api.createLog(entry)
+                try? await api.updatePiece(updatedPiece)
+            }
+        } else {
+            Task {
+                try? await api.createLog(entry)
+            }
         }
     }
 
@@ -241,7 +291,9 @@ class DataManager: ObservableObject {
 
     func updateProgress(_ progress: PieceProgress) {
         pieceProgress[progress.pieceId] = progress
-        savePieceProgress()
+        Task {
+            try? await api.upsertProgress(progress)
+        }
     }
 
     func getBarProgress(for pieceId: UUID) -> [Int: BarProgress] {
@@ -250,14 +302,16 @@ class DataManager: ObservableObject {
 
     func initializeBarProgress(for pieceId: UUID, totalBars: Int) {
         if barProgress[pieceId] == nil {
-            barProgress[pieceId] = ProgressTracker.initializeProgress(totalBars: totalBars)
-            saveBarProgress()
+            let bars = ProgressTracker.initializeProgress(totalBars: totalBars)
+            barProgress[pieceId] = bars
+            Task {
+                try? await api.upsertBarProgress(forPieceId: pieceId, bars: bars)
+            }
         }
     }
 
     func updateBarProgress(for pieceId: UUID, bars: [Int: BarProgress]) {
         barProgress[pieceId] = bars
-        saveBarProgress()
 
         // Recalculate piece progress
         if let piece = pieces.first(where: { $0.id == pieceId }),
@@ -269,13 +323,19 @@ class DataManager: ObservableObject {
             )
             updateProgress(progress)
         }
+
+        Task {
+            try? await api.upsertBarProgress(forPieceId: pieceId, bars: bars)
+        }
     }
 
     // MARK: - Practice Session Operations
 
     func saveSession(_ session: PracticeSession) {
         savedSessions[session.piece.id] = session
-        saveSavedSessions()
+        Task {
+            try? await api.upsertSession(session)
+        }
     }
 
     func getSession(for pieceId: UUID) -> PracticeSession? {
@@ -284,7 +344,9 @@ class DataManager: ObservableObject {
 
     func clearSession(for pieceId: UUID) {
         savedSessions.removeValue(forKey: pieceId)
-        saveSavedSessions()
+        Task {
+            try? await api.deleteSession(forPieceId: pieceId)
+        }
     }
 
     // MARK: - Saved Selection Operations
@@ -298,7 +360,9 @@ class DataManager: ObservableObject {
             savedSelections[selection.pieceId] = []
         }
         savedSelections[selection.pieceId]?.append(selection)
-        saveSavedSelections()
+        Task {
+            try? await api.createSavedSelection(selection)
+        }
     }
 
     func updateSavedSelection(_ selection: SavedSelection) {
@@ -306,13 +370,17 @@ class DataManager: ObservableObject {
            let index = selections.firstIndex(where: { $0.id == selection.id }) {
             selections[index] = selection
             savedSelections[selection.pieceId] = selections
-            saveSavedSelections()
+            Task {
+                try? await api.updateSavedSelection(selection)
+            }
         }
     }
 
     func deleteSavedSelection(_ selection: SavedSelection) {
         savedSelections[selection.pieceId]?.removeAll { $0.id == selection.id }
-        saveSavedSelections()
+        Task {
+            try? await api.deleteSavedSelection(id: selection.id)
+        }
     }
 
     func markSelectionAsUsed(_ selection: SavedSelection) {

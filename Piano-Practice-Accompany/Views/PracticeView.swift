@@ -9,9 +9,14 @@ struct PracticeView: View {
     @State private var currentTempo: Int
     @State private var repetitions: [RepetitionOutcome] = []
     @State private var showingOutcomePrompt = false
-    @State private var totalReps: Int = 6
     @State private var elapsedTime: TimeInterval = 0
     @State private var timer: Timer?
+    @State private var consecutiveClean: Int = 0
+    @State private var stabilityReached = false
+    @State private var stabilityMessage: String? = nil
+
+    /// Stability criterion: number of consecutive Clean reps needed
+    private let stabilityCriterion = 3
 
     var onExit: () -> Void = {}
     var onComplete: () -> Void = {}
@@ -84,7 +89,7 @@ struct PracticeView: View {
         timer = nil
     }
 
-    // MARK: - Practice State (with rep tracking)
+    // MARK: - Practice State (with adaptive rep tracking)
     private var practiceStateView: some View {
         HStack(spacing: 24) {
             // PDF Section
@@ -142,12 +147,50 @@ struct PracticeView: View {
                         .foregroundColor(DesignTokens.Colors.textMuted)
                 }
 
-                // Repetition Tracker
-                RepetitionTracker(repetitions: repetitions, total: totalReps)
+                // Adaptive Repetition Tracker
+                AdaptiveRepetitionTracker(
+                    repetitions: repetitions,
+                    consecutiveClean: consecutiveClean,
+                    stabilityCriterion: stabilityCriterion,
+                    stabilityReached: stabilityReached
+                )
+
+                // Stability message
+                if let message = stabilityMessage {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.system(size: 14))
+                            .foregroundColor(DesignTokens.Colors.accentPrimary)
+
+                        Text(message)
+                            .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                            .foregroundColor(DesignTokens.Colors.textSecondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity)
+                    .background(DesignTokens.Colors.bgElevated)
+                    .cornerRadius(DesignTokens.Radius.sm)
+                }
+
+                // Correctness density
+                if !repetitions.isEmpty {
+                    let cleanCount = repetitions.filter { $0 == .clean }.count
+                    let density = Double(cleanCount) / Double(repetitions.count)
+                    HStack(spacing: 6) {
+                        Text("Quality:")
+                            .font(.custom(DesignTokens.Typography.fontInterface, size: 12))
+                            .foregroundColor(DesignTokens.Colors.textMuted)
+                        Text("\(Int(density * 100))%")
+                            .font(.custom(DesignTokens.Typography.fontMono, size: 13))
+                            .fontWeight(.medium)
+                            .foregroundColor(density >= 0.7 ? DesignTokens.Colors.accentPrimary : DesignTokens.Colors.textSecondary)
+                    }
+                }
 
                 // Action Section
                 VStack(spacing: 20) {
-                    // Outcome buttons
+                    // Per-rep outcome buttons
                     HStack(spacing: 16) {
                         OutcomeButton(type: .clean) {
                             addRepetition(.clean)
@@ -169,13 +212,13 @@ struct PracticeView: View {
                     Button(action: {
                         showingOutcomePrompt = true
                     }) {
-                        Text("Complete Set")
+                        Text(stabilityReached ? "Finish — Stable!" : "Complete Set")
                             .font(.custom(DesignTokens.Typography.fontInterface, size: 15))
                             .fontWeight(.medium)
                             .kerning(0.3)
                             .foregroundColor(DesignTokens.Colors.textInverted)
                             .frame(width: 160, height: 44)
-                            .background(DesignTokens.Colors.accentPrimary)
+                            .background(stabilityReached ? DesignTokens.Colors.accentPrimary : DesignTokens.Colors.accentPrimary)
                             .cornerRadius(DesignTokens.Radius.md)
                     }
                 }
@@ -199,18 +242,30 @@ struct PracticeView: View {
             .padding(.init(top: 40, leading: 80, bottom: 160, trailing: 80))
 
             // Bottom prompt
-            HStack(spacing: 64) {
-                OutcomeButtonLarge(type: .clean) {
-                    handleOutcome(.clean)
+            VStack(spacing: 16) {
+                // Show session quality summary
+                if !repetitions.isEmpty {
+                    let cleanCount = repetitions.filter { $0 == .clean }.count
+                    let mixedCount = repetitions.filter { $0 == .mixed }.count
+                    let failCount = repetitions.filter { $0 == .fail }.count
+                    Text("\(repetitions.count) reps: \(cleanCount) clean, \(mixedCount) mixed, \(failCount) fail")
+                        .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                        .foregroundColor(DesignTokens.Colors.textMuted)
                 }
-                OutcomeButtonLarge(type: .mixed) {
-                    handleOutcome(.mixed)
-                }
-                OutcomeButtonLarge(type: .fail) {
-                    handleOutcome(.fail)
+
+                HStack(spacing: 64) {
+                    OutcomeButtonLarge(type: .clean) {
+                        handleOutcome(.clean)
+                    }
+                    OutcomeButtonLarge(type: .mixed) {
+                        handleOutcome(.mixed)
+                    }
+                    OutcomeButtonLarge(type: .fail) {
+                        handleOutcome(.fail)
+                    }
                 }
             }
-            .frame(height: 160)
+            .frame(height: 180)
             .frame(maxWidth: .infinity)
             .background(DesignTokens.Colors.bgPrimary)
             .overlay(alignment: .top) {
@@ -225,23 +280,48 @@ struct PracticeView: View {
 
     // MARK: - Helper Functions
     private func addRepetition(_ outcome: RepetitionOutcome) {
-        if repetitions.count < totalReps {
-            repetitions.append(outcome)
+        repetitions.append(outcome)
+
+        // Track consecutive clean reps for stability criterion
+        if outcome == .clean {
+            consecutiveClean += 1
+        } else {
+            consecutiveClean = 0
+        }
+
+        // Check if stability criterion is met
+        if consecutiveClean >= stabilityCriterion && !stabilityReached {
+            stabilityReached = true
+            stabilityMessage = "Stable for today! Revisit in a few days for best retention."
         }
     }
 
     private func handleOutcome(_ outcome: RepetitionOutcome) {
-        // Convert RepetitionOutcome to outcome string
+        // Determine overall outcome: use the per-rep data if available
         let outcomeString: String
-        switch outcome {
-        case .clean:
-            outcomeString = "Clean"
-        case .mixed:
-            outcomeString = "Mixed"
-        case .fail:
-            outcomeString = "Fail"
-        default:
-            outcomeString = "Mixed"
+        if !repetitions.isEmpty {
+            // Use per-rep data to determine overall outcome
+            let cleanCount = repetitions.filter { $0 == .clean }.count
+            let density = Double(cleanCount) / Double(repetitions.count)
+            if density >= 0.7 {
+                outcomeString = "Clean"
+            } else if density >= 0.4 {
+                outcomeString = "Mixed"
+            } else {
+                outcomeString = "Fail"
+            }
+        } else {
+            // Fall back to the button they pressed
+            switch outcome {
+            case .clean:
+                outcomeString = "Clean"
+            case .mixed:
+                outcomeString = "Mixed"
+            case .fail:
+                outcomeString = "Fail"
+            default:
+                outcomeString = "Mixed"
+            }
         }
 
         // Create practice log entry
@@ -272,7 +352,9 @@ struct PracticeView: View {
                     practiceCount: 0,
                     lastPracticed: nil,
                     successfulReps: 0,
-                    totalReps: 0
+                    totalReps: 0,
+                    nextReviewDate: nil,
+                    intervalDays: 0
                 )
                 currentBarProgress[barNum] = ProgressTracker.updateBarProgress(
                     bar: newBar,
@@ -284,6 +366,71 @@ struct PracticeView: View {
         dataManager.updateBarProgress(for: session.piece.id, bars: currentBarProgress)
 
         onComplete()
+    }
+}
+
+// MARK: - Adaptive Repetition Tracker
+/// Shows per-rep outcomes and progress toward stability criterion
+struct AdaptiveRepetitionTracker: View {
+    let repetitions: [RepetitionOutcome]
+    let consecutiveClean: Int
+    let stabilityCriterion: Int
+    let stabilityReached: Bool
+
+    var body: some View {
+        VStack(alignment: .center, spacing: 16) {
+            // Label
+            Text("REPETITIONS")
+                .font(.custom(DesignTokens.Typography.fontInterface, size: 11))
+                .fontWeight(.medium)
+                .kerning(1.5)
+                .foregroundColor(DesignTokens.Colors.textMuted)
+
+            // Outcome circles (show all reps done so far)
+            if repetitions.isEmpty {
+                // Show placeholder circles for stability criterion
+                HStack(spacing: 12) {
+                    ForEach(0..<stabilityCriterion, id: \.self) { _ in
+                        Circle()
+                            .fill(Color.clear)
+                            .frame(width: 24, height: 24)
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(DesignTokens.Colors.borderDefault, lineWidth: 1)
+                            )
+                    }
+                }
+            } else {
+                // Show actual rep outcomes (scrollable if many)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(0..<repetitions.count, id: \.self) { index in
+                            Circle()
+                                .fill(repetitions[index].color)
+                                .frame(width: 20, height: 20)
+                                .overlay(
+                                    Circle()
+                                        .strokeBorder(repetitions[index].borderColor, lineWidth: repetitions[index].borderWidth)
+                                )
+                        }
+                    }
+                }
+                .frame(maxWidth: 200)
+            }
+
+            // Stability progress
+            if stabilityReached {
+                Text("Stable! \(stabilityCriterion) clean in a row")
+                    .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                    .kerning(0.3)
+                    .foregroundColor(DesignTokens.Colors.accentPrimary)
+            } else {
+                Text("\(consecutiveClean)/\(stabilityCriterion) consecutive clean")
+                    .font(.custom(DesignTokens.Typography.fontInterface, size: 13))
+                    .kerning(0.3)
+                    .foregroundColor(DesignTokens.Colors.textSecondary)
+            }
+        }
     }
 }
 

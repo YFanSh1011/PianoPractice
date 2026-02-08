@@ -4,7 +4,7 @@ import SwiftUI
 struct RecommendedSection: Identifiable {
     let id = UUID()
     let barsRange: String
-    let tag: String // "Due in X days", "Weak spot", "New material"
+    let tag: String // "Due", "Overdue", "Weak spot", "New material", "Review"
     let tagColor: Color
     let tempo: Int
     let barSelection: BarSelection?
@@ -138,80 +138,131 @@ struct RecommendationsView: View {
 
     private func generateRecommendations() {
         let barProgress = dataManager.getBarProgress(for: piece.id)
-        let logs = dataManager.getLogsForPiece(piece.id)
+        let totalBars = piece.totalBars ?? 64
+        let targetBPM = piece.targetBPM ?? 60
 
-        var recommended: [RecommendedSection] = []
+        var dueSections: [RecommendedSection] = []
+        var weakSections: [RecommendedSection] = []
+        var newSections: [RecommendedSection] = []
+        var reviewSections: [RecommendedSection] = []
 
-        // 1. Find "Due" sections (spaced repetition - practiced 2+ days ago)
-        let dueBars = barProgress.values.filter { bar in
+        // 1. Find bars due for review using spaced repetition (nextReviewDate <= today)
+        let overdueBars = barProgress.values
+            .filter { $0.isDueForReview }
+            .sorted { $0.daysOverdue > $1.daysOverdue } // Most overdue first
+
+        if let mostOverdue = overdueBars.first {
+            let daysOver = mostOverdue.daysOverdue
+            let tagText = daysOver > 0 ? "Overdue by \(daysOver)d" : "Due today"
+            dueSections.append(RecommendedSection(
+                barsRange: "Bars \(mostOverdue.barNumber)–\(min(mostOverdue.barNumber + 2, totalBars))",
+                tag: tagText,
+                tagColor: Color(hex: "#DC2626"),
+                tempo: max(40, targetBPM - 20)
+            ))
+        }
+
+        // Fallback: if no bars have nextReviewDate set yet, use legacy 2-day check
+        // for bars that were tracked before the spaced repetition update
+        if dueSections.isEmpty {
+            let legacyDueBars = barProgress.values.filter { bar in
+                guard let lastPracticed = bar.lastPracticed else { return false }
+                let daysSince = Calendar.current.dateComponents([.day], from: lastPracticed, to: Date()).day ?? 0
+                return daysSince >= 2 && (bar.state == .learning || bar.state == .stable)
+            }.sorted { ($0.lastPracticed ?? Date.distantPast) < ($1.lastPracticed ?? Date.distantPast) }
+
+            if let firstDue = legacyDueBars.first {
+                let daysSince = Calendar.current.dateComponents([.day], from: firstDue.lastPracticed ?? Date(), to: Date()).day ?? 0
+                dueSections.append(RecommendedSection(
+                    barsRange: "Bars \(firstDue.barNumber)–\(min(firstDue.barNumber + 2, totalBars))",
+                    tag: "Due (\(daysSince)d ago)",
+                    tagColor: Color(hex: "#DC2626"),
+                    tempo: max(40, targetBPM - 20)
+                ))
+            }
+        }
+
+        // 2. Find stable/mastered bars due for maintenance review
+        let maintenanceBars = barProgress.values.filter { bar in
+            guard bar.state == .stable || bar.state == .mastered else { return false }
             guard let lastPracticed = bar.lastPracticed else { return false }
             let daysSince = Calendar.current.dateComponents([.day], from: lastPracticed, to: Date()).day ?? 0
-            return daysSince >= 2 && bar.state == .learning
+            // Stable: review after 7+ days, Mastered: after 21+ days
+            let threshold = bar.state == .stable ? 7 : 21
+            return daysSince >= threshold
         }.sorted { ($0.lastPracticed ?? Date.distantPast) < ($1.lastPracticed ?? Date.distantPast) }
 
-        if let firstDue = dueBars.first {
-            let daysSince = Calendar.current.dateComponents([.day], from: firstDue.lastPracticed ?? Date(), to: Date()).day ?? 0
-            recommended.append(RecommendedSection(
-                barsRange: "Bars \(firstDue.barNumber)–\(min(firstDue.barNumber + 2, piece.totalBars ?? 100))",
-                tag: "Due in \(daysSince) days",
-                tagColor: Color(hex: "#DC2626"),
-                tempo: max(40, (piece.targetBPM ?? 60) - 20)
+        if let firstReview = maintenanceBars.first {
+            reviewSections.append(RecommendedSection(
+                barsRange: "Bars \(firstReview.barNumber)–\(min(firstReview.barNumber + 3, totalBars))",
+                tag: "Review (\(firstReview.state.rawValue))",
+                tagColor: Color(hex: "#8B5CF6"),
+                tempo: max(40, targetBPM - 10)
             ))
         }
 
-        // 2. Find "Weak spots" (low success rate)
+        // 3. Find weak spots (low success rate)
         let weakBars = barProgress.values.filter { bar in
-            bar.totalReps > 0 && Double(bar.successfulReps) / Double(bar.totalReps) < 0.6
-        }.sorted { $0.successfulReps < $1.successfulReps }
+            bar.totalReps > 0 && bar.successRate < 0.6
+        }.sorted { $0.successRate < $1.successRate }
 
         if let firstWeak = weakBars.first {
-            recommended.append(RecommendedSection(
-                barsRange: "Bars \(firstWeak.barNumber)–\(min(firstWeak.barNumber + 4, piece.totalBars ?? 100))",
-                tag: "Weak spot",
+            weakSections.append(RecommendedSection(
+                barsRange: "Bars \(firstWeak.barNumber)–\(min(firstWeak.barNumber + 4, totalBars))",
+                tag: "Weak spot (\(Int(firstWeak.successRate * 100))%)",
                 tagColor: Color(hex: "#F59E0B"),
-                tempo: max(40, (piece.targetBPM ?? 60) - 30)
+                tempo: max(40, targetBPM - 30)
             ))
         }
 
-        // 3. Find "New material" (never practiced)
+        // 4. Find new material (never practiced)
         let practicedBars = Set(barProgress.keys)
-        let totalBars = piece.totalBars ?? 64
-        let newBarNumber = (1...totalBars).first { !practicedBars.contains($0) }
+        let newBarNumber = (1...totalBars).first { !practicedBars.contains($0) || barProgress[$0]?.state == .new }
 
         if let firstNew = newBarNumber {
-            recommended.append(RecommendedSection(
+            newSections.append(RecommendedSection(
                 barsRange: "Bars \(firstNew)–\(min(firstNew + 3, totalBars))",
                 tag: "New material",
                 tagColor: Color(hex: "#3B82F6"),
-                tempo: max(40, (piece.targetBPM ?? 60) - 40)
+                tempo: max(40, targetBPM - 40)
             ))
         }
 
-        // If we don't have 3 recommendations, add some defaults
-        if recommended.isEmpty {
-            recommended = [
+        // 5. Interleaved ordering: Due → New → Weak → Review
+        // This follows the research principle of alternating material types
+        var interleaved: [RecommendedSection] = []
+        if let due = dueSections.first { interleaved.append(due) }
+        if let new = newSections.first { interleaved.append(new) }
+        if let weak = weakSections.first { interleaved.append(weak) }
+        if let review = reviewSections.first, interleaved.count < 3 {
+            interleaved.append(review)
+        }
+
+        // If we still don't have 3 recommendations, fill with defaults
+        if interleaved.isEmpty {
+            interleaved = [
                 RecommendedSection(
                     barsRange: "Bars 1–4",
                     tag: "New material",
                     tagColor: Color(hex: "#3B82F6"),
-                    tempo: max(40, (piece.targetBPM ?? 60) - 40)
+                    tempo: max(40, targetBPM - 40)
                 ),
                 RecommendedSection(
                     barsRange: "Bars 5–8",
                     tag: "New material",
                     tagColor: Color(hex: "#3B82F6"),
-                    tempo: max(40, (piece.targetBPM ?? 60) - 40)
+                    tempo: max(40, targetBPM - 40)
                 ),
                 RecommendedSection(
                     barsRange: "Bars 9–12",
                     tag: "New material",
                     tagColor: Color(hex: "#3B82F6"),
-                    tempo: max(40, (piece.targetBPM ?? 60) - 40)
+                    tempo: max(40, targetBPM - 40)
                 )
             ]
         }
 
-        self.recommendations = Array(recommended.prefix(3))
+        self.recommendations = Array(interleaved.prefix(3))
     }
 }
 

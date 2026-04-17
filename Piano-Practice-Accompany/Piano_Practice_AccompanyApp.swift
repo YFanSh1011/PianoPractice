@@ -2,11 +2,11 @@ import SwiftUI
 
 @main
 struct Piano_Practice_AccompanyApp: App {
-    @State private var editorState = EditorState()
+    @State private var appState = AppState()
 
     var body: some Scene {
         WindowGroup {
-            ContentView(state: editorState)
+            ContentView(state: appState)
         }
     }
 }

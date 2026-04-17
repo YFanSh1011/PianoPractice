@@ -148,10 +148,17 @@ final class FocusedPDFContainer: UIView {
         overlay.setNeedsDisplay()
     }
 
+    private var lastFocusSize: CGSize = .zero
+
     override func layoutSubviews() {
         super.layoutSubviews()
-        DispatchQueue.main.async { [weak self] in
-            self?.focus()
+        // Only refocus when the container's size actually changed, to avoid
+        // a feedback loop with PDFView's own internal layout passes.
+        if bounds.size != lastFocusSize {
+            lastFocusSize = bounds.size
+            DispatchQueue.main.async { [weak self] in
+                self?.focus()
+            }
         }
     }
 }

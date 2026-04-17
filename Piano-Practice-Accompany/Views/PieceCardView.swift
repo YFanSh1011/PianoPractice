@@ -88,7 +88,7 @@ struct PieceCardView: View {
         .task(id: piece.pdfFilename) {
             let fname = piece.pdfFilename
             let img = await Task.detached(priority: .userInitiated) {
-                PDFFileManager.shared.thumbnail(for: fname, size: CGSize(width: 400, height: 520))
+                PDFFileManager.shared.thumbnail(for: fname, size: CGSize(width: 220, height: 285))
             }.value
             await MainActor.run {
                 self.thumbnail = img

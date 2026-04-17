@@ -24,6 +24,7 @@ struct DrillScreen: View {
 
     @State private var metronome = MetronomeService()
     @State private var beatPulse = false
+    @State private var beatTask: Task<Void, Never>?
 
     init(state: AppState,
          segment: Segment,
@@ -72,6 +73,8 @@ struct DrillScreen: View {
         .onDisappear {
             metronome.stop()
             timer?.invalidate()
+            beatTask?.cancel()
+            beatTask = nil
         }
         .onChange(of: tempo) { _, newValue in
             metronome.updateTempo(newValue)
@@ -352,11 +355,16 @@ struct DrillScreen: View {
     }
 
     private func startBeatPulse() {
-        Task {
+        beatTask?.cancel()
+        beatTask = Task { @MainActor in
             while !Task.isCancelled {
                 let interval = 60.0 / Double(max(30, tempo))
-                await MainActor.run { beatPulse.toggle() }
-                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                beatPulse.toggle()
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                } catch {
+                    return
+                }
             }
         }
     }

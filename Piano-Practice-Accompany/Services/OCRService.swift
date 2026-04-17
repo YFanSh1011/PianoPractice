@@ -11,6 +11,12 @@ struct OCRTempoResult {
 
 enum OCRService {
 
+    // MARK: - Tuning (keep on-device memory bounded)
+
+    private static let maxBarOCRPages = 30
+    private static let barOCRScale: CGFloat = 1.5
+    private static let tempoOCRScale: CGFloat = 2.0
+
     // MARK: - Tempo OCR
 
     private static let italianTempoMarks: [String: Int] = [
@@ -20,16 +26,23 @@ enum OCRService {
     ]
 
     static func detectTempo(in pdfFilename: String) async -> OCRTempoResult? {
-        guard let doc = PDFFileManager.shared.document(for: pdfFilename),
-              let page = doc.page(at: 0) else { return nil }
-        let image = renderPage(page, scale: 2.0)
-        guard let cropped = cropTop(of: image, ratio: 0.15) else { return nil }
-        let strings = await recognizeText(in: cropped, accurate: true, languageCorrection: false)
-        return extractTempoCandidate(from: strings)
+        await Task.detached(priority: .utility) { () -> OCRTempoResult? in
+            guard let doc = PDFFileManager.shared.document(for: pdfFilename),
+                  let page = doc.page(at: 0) else { return nil }
+            var result: OCRTempoResult?
+            autoreleasepool {
+                let image = renderPage(page, scale: tempoOCRScale)
+                guard let cropped = cropTop(of: image, ratio: 0.15) else { return }
+                let strings = recognizeTextSync(image: cropped,
+                                                accurate: true,
+                                                languageCorrection: false)
+                result = extractTempoCandidate(from: strings)
+            }
+            return result
+        }.value
     }
 
     static func extractTempoCandidate(from strings: [String]) -> OCRTempoResult? {
-        // Metronome mark pattern: "= 76", "=120", "♩=76"
         let markRegex = try? NSRegularExpression(pattern: "=\\s*(\\d{2,3})", options: [])
         for s in strings {
             let range = NSRange(s.startIndex..., in: s)
@@ -39,7 +52,6 @@ enum OCRService {
                 return OCRTempoResult(bpm: bpm, source: s)
             }
         }
-        // Italian terms — combined lowercase scan
         for s in strings {
             let lowered = s.lowercased()
             for (term, bpm) in italianTempoMarks {
@@ -54,80 +66,52 @@ enum OCRService {
     // MARK: - Bar-number OCR
 
     static func detectBarNumbers(in pdfFilename: String) async -> [BarNumberMapEntry] {
-        guard let doc = PDFFileManager.shared.document(for: pdfFilename) else { return [] }
-        var entries: [BarNumberMapEntry] = []
+        await Task.detached(priority: .utility) { () -> [BarNumberMapEntry] in
+            guard let doc = PDFFileManager.shared.document(for: pdfFilename) else { return [] }
+            var entries: [BarNumberMapEntry] = []
+            let pageLimit = min(doc.pageCount, maxBarOCRPages)
 
-        for pageIndex in 0..<doc.pageCount {
-            guard let page = doc.page(at: pageIndex) else { continue }
-            let pageSize = page.bounds(for: .mediaBox).size
-            let scale: CGFloat = 2.0
-            let image = renderPage(page, scale: scale)
-            let pageEntries = await recognizeBarNumbers(image: image,
-                                                       pageSize: pageSize,
-                                                       scale: scale,
-                                                       pageIndex: pageIndex)
-            entries.append(contentsOf: pageEntries)
-        }
-        return entries
-    }
+            for pageIndex in 0..<pageLimit {
+                autoreleasepool {
+                    guard let page = doc.page(at: pageIndex) else { return }
+                    let pageSize = page.bounds(for: .mediaBox).size
+                    let image = renderPage(page, scale: barOCRScale)
+                    guard let cg = image.cgImage else { return }
+                    let imageSize = CGSize(width: image.size.width, height: image.size.height)
 
-    private static func recognizeBarNumbers(image: UIImage,
-                                            pageSize: CGSize,
-                                            scale: CGFloat,
-                                            pageIndex: Int) async -> [BarNumberMapEntry] {
-        guard let cg = image.cgImage else { return [] }
-        let imageSize = CGSize(width: image.size.width, height: image.size.height)
+                    let request = VNRecognizeTextRequest()
+                    // .fast is sufficient for isolated numerals and ~3x cheaper.
+                    request.recognitionLevel = .fast
+                    request.usesLanguageCorrection = false
+                    let handler = VNImageRequestHandler(cgImage: cg, options: [:])
+                    try? handler.perform([request])
 
-        return await withCheckedContinuation { continuation in
-            let request = VNRecognizeTextRequest { request, _ in
-                guard let observations = request.results as? [VNRecognizedTextObservation] else {
-                    continuation.resume(returning: [])
-                    return
+                    let observations = request.results ?? []
+                    for obs in observations {
+                        guard let candidate = obs.topCandidates(1).first else { continue }
+                        let raw = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard let number = Int(raw), number >= 1, number <= 999 else { continue }
+                        let bbox = obs.boundingBox
+                        if bbox.height > 0.04 { continue }
+                        if bbox.minX > 0.30 { continue }
+                        let centerImg = CGPoint(x: bbox.midX * imageSize.width,
+                                                y: bbox.midY * imageSize.height)
+                        let pdfX = (centerImg.x / imageSize.width) * pageSize.width
+                        let pdfY = (centerImg.y / imageSize.height) * pageSize.height
+                        entries.append(BarNumberMapEntry(
+                            pageIndex: pageIndex,
+                            barNumber: number,
+                            position: CGPoint(x: pdfX, y: pdfY)
+                        ))
+                    }
                 }
-                var results: [BarNumberMapEntry] = []
-                for obs in observations {
-                    guard let candidate = obs.topCandidates(1).first else { continue }
-                    let raw = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard let number = Int(raw), number >= 1, number <= 999 else { continue }
-
-                    // Vision bbox is normalized, bottom-left origin of the image.
-                    let bbox = obs.boundingBox
-                    let heightRatio = bbox.height
-                    // Bar numbers tend to be small text.
-                    if heightRatio > 0.04 { continue }
-
-                    // Left-positioned filter (<30% of page width)
-                    if bbox.minX > 0.30 { continue }
-
-                    // Compute center in image pixel space
-                    let centerImg = CGPoint(x: (bbox.midX) * imageSize.width,
-                                            y: (bbox.midY) * imageSize.height)
-                    // Map to PDF coords (PDFKit uses bottom-left origin, same as Vision).
-                    let pdfX = (centerImg.x / imageSize.width) * pageSize.width
-                    let pdfY = (centerImg.y / imageSize.height) * pageSize.height
-                    results.append(BarNumberMapEntry(
-                        pageIndex: pageIndex,
-                        barNumber: number,
-                        position: CGPoint(x: pdfX, y: pdfY)
-                    ))
-                }
-                continuation.resume(returning: results)
             }
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = false
-            let handler = VNImageRequestHandler(cgImage: cg, options: [:])
-            do {
-                try handler.perform([request])
-            } catch {
-                continuation.resume(returning: [])
-            }
-        }
+            return entries
+        }.value
     }
 
     // MARK: - Naming helper
 
-    /// Given a newly drawn rectangle, try to name it based on bar-number OCR.
-    /// Uses PDF coordinate space (bottom-left origin).
     static func nameForBounds(_ bounds: [SegmentBounds],
                               in piece: Piece,
                               fallbackIndex: Int) -> String {
@@ -157,7 +141,10 @@ enum OCRService {
     private static func renderPage(_ page: PDFPage, scale: CGFloat) -> UIImage {
         let bounds = page.bounds(for: .mediaBox)
         let size = CGSize(width: bounds.width * scale, height: bounds.height * scale)
-        let renderer = UIGraphicsImageRenderer(size: size)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1  // we've already scaled via `scale`, so 1:1 pixels
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
         return renderer.image { ctx in
             UIColor.white.set()
             ctx.fill(CGRect(origin: .zero, size: size))
@@ -177,24 +164,16 @@ enum OCRService {
         return UIImage(cgImage: cropped, scale: image.scale, orientation: image.imageOrientation)
     }
 
-    private static func recognizeText(in image: UIImage,
-                                      accurate: Bool,
-                                      languageCorrection: Bool) async -> [String] {
+    private static func recognizeTextSync(image: UIImage,
+                                          accurate: Bool,
+                                          languageCorrection: Bool) -> [String] {
         guard let cg = image.cgImage else { return [] }
-        return await withCheckedContinuation { continuation in
-            let request = VNRecognizeTextRequest { request, _ in
-                let strings = (request.results as? [VNRecognizedTextObservation] ?? [])
-                    .compactMap { $0.topCandidates(1).first?.string }
-                continuation.resume(returning: strings)
-            }
-            request.recognitionLevel = accurate ? .accurate : .fast
-            request.usesLanguageCorrection = languageCorrection
-            let handler = VNImageRequestHandler(cgImage: cg, options: [:])
-            do {
-                try handler.perform([request])
-            } catch {
-                continuation.resume(returning: [])
-            }
-        }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = accurate ? .accurate : .fast
+        request.usesLanguageCorrection = languageCorrection
+        let handler = VNImageRequestHandler(cgImage: cg, options: [:])
+        try? handler.perform([request])
+        let observations = request.results ?? []
+        return observations.compactMap { $0.topCandidates(1).first?.string }
     }
 }

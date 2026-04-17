@@ -129,6 +129,6 @@ struct PieceImportSheet: View {
 private enum PDFDocumentThumbnailer {
     static func render(url: URL) -> UIImage? {
         guard let doc = PDFDocument(url: url), let page = doc.page(at: 0) else { return nil }
-        return page.thumbnail(of: CGSize(width: 400, height: 520), for: .mediaBox)
+        return page.thumbnail(of: CGSize(width: 240, height: 320), for: .mediaBox)
     }
 }

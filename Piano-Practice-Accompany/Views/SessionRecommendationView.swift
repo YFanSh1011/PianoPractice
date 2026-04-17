@@ -79,7 +79,7 @@ struct SessionRecommendationView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(header.uppercased())
                 .font(.caption2)
-                .foregroundStyle(isWarmUp ? .accentColor : .secondary)
+                .foregroundStyle(isWarmUp ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(HierarchicalShapeStyle.secondary))
             Text(seg.name)
                 .font(.headline)
             Text("at \(tempo) BPM · \(seg.defaultDrillMode.label) mode")

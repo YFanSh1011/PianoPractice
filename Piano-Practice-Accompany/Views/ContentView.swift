@@ -12,7 +12,7 @@ struct ContentView: View {
             }
         }
         .fullScreenCover(isPresented: Binding(
-            get: { state.currentSession != nil && state.currentDrill != nil },
+            get: { state.currentSession != nil },
             set: { newValue in
                 if !newValue {
                     state.currentSession = nil

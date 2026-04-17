@@ -170,7 +170,7 @@ struct DrillScreen: View {
                         Label("\(tempo)", systemImage: "metronome")
                             .labelStyle(.titleAndIcon)
                             .font(.title3.monospacedDigit())
-                            .foregroundStyle(beatPulse ? .accentColor : .primary)
+                            .foregroundStyle(beatPulse ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(HierarchicalShapeStyle.primary))
                             .animation(.easeOut(duration: 0.1), value: beatPulse)
                         if !hasStarted {
                             HStack(spacing: 4) {

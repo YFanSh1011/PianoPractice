@@ -113,6 +113,7 @@ final class PDFReaderContainerView: UIView {
               segments: [Segment],
               selectedSegmentId: UUID?,
               drawingEnabled: Bool) {
+        print("🎨DRAW Container.load file=\(pdfFilename) segs=\(segments.count) drawing=\(drawingEnabled) selfBounds=\(bounds)")
         if currentFilename != pdfFilename {
             currentFilename = pdfFilename
             let url = PDFFileManager.shared.url(for: pdfFilename)
@@ -128,22 +129,25 @@ final class PDFReaderContainerView: UIView {
         currentSelectedId = selectedSegmentId
         self.drawingEnabled = drawingEnabled
         drawingView.isHidden = !drawingEnabled
+        print("🎨DRAW  drawingView frame=\(drawingView.frame) hidden=\(drawingView.isHidden) userInteract=\(drawingView.isUserInteractionEnabled) superview=\(drawingView.superview != nil)")
         applyScrollTouchPolicy()
         syncAnnotations()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // PDFKit sometimes rebuilds its internal scroll view on layout
-        // passes; keep our touch policy sticky so 2-finger pan survives.
         applyScrollTouchPolicy()
+        print("🎨DRAW Container.layoutSubviews bounds=\(bounds) pdfFrame=\(pdfView.frame) drawFrame=\(drawingView.frame) drawHidden=\(drawingView.isHidden)")
     }
 
     private func applyScrollTouchPolicy() {
         let minTouches = drawingEnabled ? 2 : 1
+        var count = 0
         forEachScrollView(in: pdfView) { scroll in
             scroll.panGestureRecognizer.minimumNumberOfTouches = minTouches
+            count += 1
         }
+        print("🎨DRAW applyScrollTouchPolicy minTouches=\(minTouches) scrollViewsFound=\(count)")
     }
 
     private func forEachScrollView(in view: UIView, _ body: (UIScrollView) -> Void) {
@@ -154,17 +158,22 @@ final class PDFReaderContainerView: UIView {
     // MARK: - Annotation sync
 
     private func syncAnnotations() {
-        guard let document = pdfView.document else { return }
+        guard let document = pdfView.document else {
+            print("🎨DRAW syncAnnotations skipped — no document")
+            return
+        }
         let wantedIds = Set(currentSegments.map { $0.id })
+        var removed = 0
+        var added = 0
 
         for (id, annots) in annotationMap where !wantedIds.contains(id) {
-            for a in annots { a.page?.removeAnnotation(a) }
+            for a in annots { a.page?.removeAnnotation(a); removed += 1 }
             annotationMap.removeValue(forKey: id)
         }
 
         for segment in currentSegments {
             if let existing = annotationMap[segment.id] {
-                for a in existing { a.page?.removeAnnotation(a) }
+                for a in existing { a.page?.removeAnnotation(a); removed += 1 }
             }
             var newAnnots: [PDFAnnotation] = []
             for bounds in segment.bounds {
@@ -176,10 +185,12 @@ final class PDFReaderContainerView: UIView {
                 annot.contents = segment.name
                 page.addAnnotation(annot)
                 newAnnots.append(annot)
+                added += 1
             }
             annotationMap[segment.id] = newAnnots
         }
 
+        print("🎨DRAW syncAnnotations segs=\(currentSegments.count) added=\(added) removed=\(removed)")
         nudgeAnnotationDisplay()
     }
 

@@ -1,9 +1,10 @@
 import SwiftUI
 
+/// Full-screen cover shown while a guided-practice drill is in progress.
+/// Dismisses back to the piece detail view via module-switch / end-session.
 struct DrillFlowView: View {
     @Bindable var state: AppState
-    @State private var showingSummary: SessionSummaryData?
-    @State private var showEndConfirm = false
+    @State private var showEndSessionConfirm = false
 
     var body: some View {
         ZStack {
@@ -20,24 +21,24 @@ struct DrillFlowView: View {
                         handleAttemptFinished(attempt: attempt)
                     },
                     onAbort: {
-                        showEndConfirm = true
+                        showEndSessionConfirm = true
                     }
                 )
                 .id(drill.segmentId)
-            } else if let summary = showingSummary {
-                SessionSummaryView(state: state, data: summary) {
-                    showingSummary = nil
-                    state.currentSession = nil
-                }
             } else {
                 ProgressView()
             }
         }
+        .sheet(isPresented: $state.showEndOfRecsPrompt) {
+            EndOfRecsPrompt(state: state)
+                .presentationDetents([.medium])
+        }
         .confirmationDialog("End the session?",
-                            isPresented: $showEndConfirm,
+                            isPresented: $showEndSessionConfirm,
                             titleVisibility: .visible) {
             Button("End session", role: .destructive) {
-                finishSession()
+                let id = state.endSession()
+                state.activeCover = id.map { .summary(sessionId: $0) }
             }
             Button("Continue", role: .cancel) {}
         }
@@ -47,10 +48,11 @@ struct DrillFlowView: View {
         guard var segment = state.segment(for: attempt.segmentId),
               let piece = state.piece(for: segment.pieceId) else { return }
         state.addAttempt(attempt)
-        segment = RecommendationEngine.applyTempoProgression(segment: segment, attempt: attempt, piece: piece)
+        segment = RecommendationEngine.applyTempoProgression(segment: segment,
+                                                             attempt: attempt,
+                                                             piece: piece)
         segment = RecommendationEngine.maybeDemoteMaintenance(segment: segment, attempt: attempt)
         state.updateSegment(segment)
-        // Re-check maintenance promotion using updated attempts.
         if let refreshed = state.segment(for: segment.id) {
             let promoted = RecommendationEngine.maybeTransitionToMaintenance(
                 segment: refreshed,
@@ -75,82 +77,18 @@ struct DrillFlowView: View {
                 tempo: nextSegment.currentTempo
             )
         } else {
-            finishSession()
-        }
-    }
-
-    private func finishSession() {
-        guard var session = state.currentSession else {
+            // Queue exhausted — hand off to the end-of-recs prompt.
             state.currentDrill = nil
-            state.currentSession = nil
-            return
+            state.drillQueue = []
+            state.drillIndex = 0
+            state.showEndOfRecsPrompt = true
         }
-        session.endedAt = Date()
-        state.updateSession(session)
-
-        let sessionAttempts = state.attemptsInSession(session.id)
-        let segmentIds = Set(sessionAttempts.map { $0.segmentId })
-        let summary = SessionSummaryData(
-            durationSeconds: session.durationSeconds ?? 0,
-            segmentsPracticed: segmentIds.count,
-            attempts: sessionAttempts.count
-        )
-        state.currentDrill = nil
-        state.drillQueue = []
-        state.drillIndex = 0
-        showingSummary = summary
     }
 }
 
-struct SessionSummaryData {
-    let durationSeconds: Int
-    let segmentsPracticed: Int
-    let attempts: Int
-}
-
-struct SessionSummaryView: View {
-    @Bindable var state: AppState
-    let data: SessionSummaryData
-    let onDismiss: () -> Void
-
-    private var durationString: String {
-        let m = data.durationSeconds / 60
-        let s = data.durationSeconds % 60
-        if m > 0 { return "\(m)m \(s)s" }
-        return "\(s)s"
-    }
-
-    var body: some View {
-        VStack(spacing: 28) {
-            Image(systemName: "checkmark.seal.fill")
-                .font(.system(size: 64))
-                .foregroundStyle(.green)
-            Text("Session complete")
-                .font(.largeTitle.bold())
-            VStack(spacing: 8) {
-                Label("Duration: \(durationString)", systemImage: "clock")
-                Label("Segments practiced: \(data.segmentsPracticed)", systemImage: "rectangle.stack")
-                Label("Attempts: \(data.attempts)", systemImage: "number")
-            }
-            .font(.title3)
-            Button {
-                onDismiss()
-            } label: {
-                Text("Done")
-                    .font(.headline)
-                    .padding(.horizontal, 40)
-                    .padding(.vertical, 10)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
-    }
-}
-
+// Small helper to safely index into an array.
 extension Array {
-    subscript (safe index: Int) -> Element? {
+    subscript(safe index: Int) -> Element? {
         return indices.contains(index) ? self[index] : nil
     }
 }

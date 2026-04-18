@@ -105,6 +105,7 @@ struct PieceProgressRow: View {
 struct SessionRow: View {
     let state: AppState
     let session: Session
+    @State private var expanded = false
 
     private var durationString: String {
         guard let d = session.durationSeconds else { return "in progress" }
@@ -118,18 +119,63 @@ struct SessionRow: View {
         return Set(attempts.map { $0.segmentId }).count
     }
 
+    private var modules: [SessionModule] {
+        state.modules(for: session.id)
+    }
+
+    private var pieceName: String {
+        state.piece(for: session.pieceId)?.name ?? "Unknown piece"
+    }
+
     var body: some View {
-        HStack {
-            VStack(alignment: .leading) {
-                Text(date(session.startedAt))
-                    .font(.subheadline.weight(.medium))
-                Text("\(durationString) · \(practicedSegments) segments")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        VStack(spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() }
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(date(session.startedAt))
+                            .font(.subheadline.weight(.medium))
+                        Text("\(pieceName) · \(durationString) · \(modules.count) module(s)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(14)
             }
-            Spacer()
+            .buttonStyle(.plain)
+
+            if expanded {
+                VStack(alignment: .leading, spacing: 10) {
+                    Divider()
+                    if modules.isEmpty {
+                        Text("No module detail recorded.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(modules) { module in
+                            ModuleTimelineRow(module: module, state: state)
+                        }
+                    }
+                    if let note = session.note, !note.isEmpty {
+                        Divider()
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Notes")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Text(note)
+                                .font(.subheadline)
+                        }
+                    }
+                }
+                .padding(14)
+                .padding(.top, 0)
+            }
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 14))

@@ -6,11 +6,18 @@ struct PieceDetailView: View {
     let pieceId: UUID
 
     @State private var selectedSegmentId: UUID?
-    @State private var showRecommendation = false
+    @State private var showStartSession = false
+    @State private var showSessionControls = false
+    @State private var showSegmentationReturnPrompt = false
     @State private var showDeleteConfirm = false
     @State private var showMetaEditor = false
     @State private var barBannerDismissed = false
     @State private var fallbackSegmentIndex: Int = 1
+
+    private var sessionActiveForThisPiece: Bool {
+        guard let session = state.currentSession else { return false }
+        return session.pieceId == pieceId
+    }
 
     private var piece: Piece? { state.piece(for: pieceId) }
     private var segments: [Segment] { state.segments(for: pieceId) }
@@ -48,12 +55,17 @@ struct PieceDetailView: View {
                     .lineLimit(1)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showRecommendation = true
-                } label: {
-                    Label("Practice", systemImage: "play.fill")
+                if sessionActiveForThisPiece {
+                    SessionIndicatorView(state: state) {
+                        showSessionControls = true
+                    }
+                } else {
+                    Button {
+                        showStartSession = true
+                    } label: {
+                        Label("Start session", systemImage: "play.fill")
+                    }
                 }
-                .disabled(segments.isEmpty)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -68,10 +80,21 @@ struct PieceDetailView: View {
                 }
             }
         }
-        .sheet(isPresented: $showRecommendation) {
+        .sheet(isPresented: $showStartSession) {
             if let piece {
-                SessionRecommendationView(state: state, piece: piece)
+                StartSessionSheet(state: state, piece: piece)
             }
+        }
+        .sheet(isPresented: $showSessionControls) {
+            SessionControlsPanel(state: state) {
+                showSessionControls = false
+            }
+        }
+        .sheet(isPresented: $showSegmentationReturnPrompt) {
+            SegmentationReturnPrompt(state: state) {
+                showSegmentationReturnPrompt = false
+            }
+            .presentationDetents([.medium])
         }
         .sheet(item: Binding(get: {
             selectedSegmentId.flatMap { id in segments.first(where: { $0.id == id }) }
@@ -144,9 +167,7 @@ struct PieceDetailView: View {
             }
             Spacer()
             Button {
-                state.segmentationModeActive = false
-                state.activeExtensionSegmentId = nil
-                state.lastDrawnAction = nil
+                finishSegmentationMode()
             } label: {
                 Text("Done").bold()
             }
@@ -159,6 +180,31 @@ struct PieceDetailView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator)))
         .shadow(radius: 2)
+    }
+
+    private func toggleSegmentationMode() {
+        if state.segmentationModeActive {
+            finishSegmentationMode()
+        } else {
+            // Entering segmentation. If a session is active and we're not
+            // already in segmentation module, switch modules atomically.
+            if sessionActiveForThisPiece, state.currentModule?.kind != .segmentation {
+                state.segmentationReturnKind = state.currentModule?.kind
+                state.switchModule(to: .segmentation)
+            }
+            state.segmentationModeActive = true
+        }
+    }
+
+    private func finishSegmentationMode() {
+        state.segmentationModeActive = false
+        state.activeExtensionSegmentId = nil
+        state.lastDrawnAction = nil
+        // If this was a session-scoped segmentation module, prompt for the
+        // next step. Otherwise it was ad-hoc editing outside a session.
+        if sessionActiveForThisPiece, state.currentModule?.kind == .segmentation {
+            showSegmentationReturnPrompt = true
+        }
     }
 
     private var extendingBannerText: String {
@@ -242,11 +288,7 @@ struct PieceDetailView: View {
             segmentsList(piece: piece)
             Divider()
             Button {
-                state.segmentationModeActive.toggle()
-                if !state.segmentationModeActive {
-                    state.activeExtensionSegmentId = nil
-                    state.lastDrawnAction = nil
-                }
+                toggleSegmentationMode()
             } label: {
                 Label(state.segmentationModeActive ? "Done" : "Create segments",
                       systemImage: state.segmentationModeActive ? "checkmark" : "rectangle.dashed.badge.plus")

@@ -11,16 +11,15 @@ struct ContentView: View {
                 LibraryView(state: state)
             }
         }
-        .fullScreenCover(isPresented: Binding(
-            get: { state.currentSession != nil },
-            set: { newValue in
-                if !newValue {
-                    state.currentSession = nil
-                    state.currentDrill = nil
-                }
+        .fullScreenCover(item: $state.activeCover) { cover in
+            switch cover {
+            case .drill:
+                DrillFlowView(state: state)
+            case .runThrough:
+                RunThroughView(state: state)
+            case .summary(let sessionId):
+                SessionSummaryView(state: state, sessionId: sessionId)
             }
-        )) {
-            DrillFlowView(state: state)
         }
     }
 }

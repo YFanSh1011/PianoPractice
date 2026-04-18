@@ -139,4 +139,45 @@ enum RecommendationEngine {
     static func warmUpTempo(for segment: Segment) -> Int {
         max(40, Int(round(Double(segment.currentTempo) * 0.85)))
     }
+
+    /// "More drills" logic per §6.2 of the session-model addendum. Segments
+    /// already drilled in the current session have their priority halved to
+    /// avoid infinite loops on the same passage. No warm-up on repeat runs —
+    /// the user is already warm.
+    static func recommendMore(for pieceId: UUID,
+                              alreadyDrilledThisSession: Set<UUID>,
+                              pieces: [Piece],
+                              segments: [Segment],
+                              attempts: [Attempt]) -> SessionRecommendation {
+        let piece = pieces.first(where: { $0.id == pieceId })
+        let pieceSegments = segments.filter { $0.pieceId == pieceId }
+        let mergedChildren = Set(pieceSegments
+            .compactMap { $0.kind == .merged ? $0.childSegmentIds : nil }
+            .flatMap { $0 })
+        let selectable = pieceSegments.filter {
+            $0.status != .archived && !mergedChildren.contains($0.id)
+        }
+
+        func adjustedPriority(_ seg: Segment) -> Double {
+            let base = priority(for: seg, piece: piece)
+            let repeatPenalty: Double = alreadyDrilledThisSession.contains(seg.id) ? 0.5 : 1.0
+            return base * repeatPenalty
+        }
+
+        let active = selectable.filter { $0.status == .active }
+        let maintenance = selectable.filter { $0.status == .maintenance }
+
+        let activeByPriority = active.sorted { adjustedPriority($0) > adjustedPriority($1) }
+        let pushIds = Array(activeByPriority.prefix(5)).map { $0.id }
+
+        let maintByPriority = maintenance.sorted { adjustedPriority($0) > adjustedPriority($1) }
+        let maintIds = Array(maintByPriority.prefix(2)).map { $0.id }
+
+        return SessionRecommendation(
+            warmUpSegmentId: nil,
+            pushSegmentIds: pushIds,
+            maintenanceSegmentIds: maintIds,
+            suggestWholePieceRun: false
+        )
+    }
 }

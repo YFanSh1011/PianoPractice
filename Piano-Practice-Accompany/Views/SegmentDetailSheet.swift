@@ -169,6 +169,16 @@ struct SegmentDetailSheet: View {
                 }
             }
 
+            if canStartAdHocDrill {
+                Section {
+                    Button {
+                        startAdHocDrill(segment: segment)
+                    } label: {
+                        Label("Start drill", systemImage: "play.fill")
+                    }
+                }
+            }
+
             Section("History") {
                 AttemptHistoryView(state: state, segmentId: segment.id)
             }
@@ -215,6 +225,33 @@ struct SegmentDetailSheet: View {
         } message: {
             Text("The child segments remain. Only the merged wrapper is removed.")
         }
+    }
+
+    private var canStartAdHocDrill: Bool {
+        // Available only inside a session, and only from free practice — spec
+        // §4.10. Inside guided practice the drill screen already owns the view.
+        guard let current = state.currentModule else { return false }
+        return current.kind == .freePractice
+    }
+
+    private func startAdHocDrill(segment: Segment) {
+        guard state.currentSession != nil else { return }
+        state.currentDrill = DrillState(
+            segmentId: segment.id,
+            mode: segment.defaultDrillMode,
+            tempo: segment.currentTempo
+        )
+        // Drill queue of one, so the drill flow completes into end-of-recs
+        // prompt which is fine — but we want to NOT prompt, just return to
+        // free practice. Easiest: leave drillQueue empty; DrillFlowView's
+        // advance() will detect exhaustion and show the prompt. We special-
+        // case by setting drillQueue = [segment.id] so the single drill
+        // completes and then shows end-of-recs which has an obvious path
+        // back to free practice.
+        state.drillQueue = [segment.id]
+        state.drillIndex = 0
+        state.activeCover = .drill
+        dismiss()
     }
 
     private func statusColor(_ status: SegmentStatus) -> Color {

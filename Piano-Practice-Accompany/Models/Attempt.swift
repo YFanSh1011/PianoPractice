@@ -12,6 +12,7 @@ struct Attempt: Identifiable, Codable, Hashable {
     var id: UUID = UUID()
     var segmentId: UUID
     var sessionId: UUID
+    var moduleId: UUID?
     var startedAt: Date
     var mode: DrillMode
     var tempo: Int

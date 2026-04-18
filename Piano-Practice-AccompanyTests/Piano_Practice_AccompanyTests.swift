@@ -60,6 +60,66 @@ struct PianoPracticeAccompanyTests {
         #expect(updated.currentTempo == 75)
     }
 
+    @Test func sessionStartCreatesSingleModule() {
+        let state = AppState(skipLoad: true)
+        let piece = Piece(name: "P", pdfFilename: "x.pdf", createdAt: Date())
+        state.addPiece(piece)
+        let id = state.startSession(pieceId: piece.id, initialKind: .freePractice)
+        #expect(state.currentSessionId == id)
+        #expect(state.sessions.count == 1)
+        #expect(state.sessionModules.count == 1)
+        #expect(state.currentModule?.kind == .freePractice)
+    }
+
+    @Test func switchModuleEndsPreviousAndStartsNew() {
+        let state = AppState(skipLoad: true)
+        let piece = Piece(name: "P", pdfFilename: "x.pdf", createdAt: Date())
+        state.addPiece(piece)
+        state.startSession(pieceId: piece.id, initialKind: .guidedPractice)
+        let firstModuleId = state.currentModuleId
+        state.switchModule(to: .freePractice)
+        #expect(state.sessionModules.count == 2)
+        let first = state.sessionModules.first { $0.id == firstModuleId }
+        #expect(first?.endedAt != nil)
+        #expect(state.currentModule?.kind == .freePractice)
+    }
+
+    @Test func endSessionClosesModuleAndSession() {
+        let state = AppState(skipLoad: true)
+        let piece = Piece(name: "P", pdfFilename: "x.pdf", createdAt: Date())
+        state.addPiece(piece)
+        state.startSession(pieceId: piece.id, initialKind: .guidedPractice)
+        let moduleId = state.currentModuleId!
+        let sessionId = state.endSession(note: "done")
+        #expect(sessionId != nil)
+        #expect(state.currentSessionId == nil)
+        let session = state.sessions.first!
+        #expect(session.endedAt != nil)
+        #expect(session.note == "done")
+        let module = state.sessionModules.first { $0.id == moduleId }
+        #expect(module?.endedAt != nil)
+    }
+
+    @Test func sessionDecodesV1PieceIdsField() throws {
+        let pieceId = UUID()
+        let sessionId = UUID()
+        let started = Date()
+        let iso = ISO8601DateFormatter()
+        let json = """
+        {
+          "id": "\(sessionId.uuidString)",
+          "pieceIds": ["\(pieceId.uuidString)"],
+          "startedAt": "\(iso.string(from: started))",
+          "attemptIds": []
+        }
+        """.data(using: .utf8)!
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(Session.self, from: json)
+        #expect(decoded.pieceId == pieceId)
+        #expect(decoded.moduleIds.isEmpty)
+    }
+
     @Test func geometricSortOrdersByPageThenSystem() {
         let pieceId = UUID()
         let make: (Int, CGFloat, CGFloat) -> Segment = { page, x, y in

@@ -109,10 +109,10 @@ struct PianoPracticeAccompanyTests {
         state.startSession(pieceId: piece.id, initialKind: .freePractice)
         #expect(state.surface(for: piece.id) == .session)
 
-        state.editingPieceId = piece.id
-        #expect(state.surface(for: piece.id) == .edit)
+        state.browsingPieceId = piece.id
+        #expect(state.surface(for: piece.id) == .piece)
 
-        state.editingPieceId = nil
+        state.browsingPieceId = nil
         #expect(state.surface(for: piece.id) == .session)
 
         _ = state.endSession()

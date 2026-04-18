@@ -13,16 +13,16 @@ enum PieceSurface: Equatable {
     /// full-screen drill / run-through covers live above this.
     case session
 
-    /// Explicit edit mode — segmentation gestures enabled, detail sheet
-    /// opens on segment tap, "Create segments" at panel bottom.
-    case edit
+    /// Explicit piece-browsing surface — swipeable gallery of segments
+    /// with full editable config, and a sub-mode for drawing new segments.
+    case piece
 }
 
 extension AppState {
-    /// Compute the current surface for a piece. Edit takes precedence over
+    /// Compute the current surface for a piece. Piece takes precedence over
     /// session (if the user is somehow in both, which shouldn't happen).
     func surface(for pieceId: UUID) -> PieceSurface {
-        if editingPieceId == pieceId { return .edit }
+        if browsingPieceId == pieceId { return .piece }
         if let session = currentSession, session.pieceId == pieceId { return .session }
         return .dashboard
     }

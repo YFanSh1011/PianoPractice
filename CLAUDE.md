@@ -100,7 +100,69 @@ which resets zoom).
 **Fix:** Gate the dispatched work on a meaningful change (e.g. `bounds.size
 != lastSize`), not every layout pass.
 
-### 6. Heavy synchronous work in async function without `autoreleasepool`
+### 6. `CAShapeLayer` with `bounds = .zero` is invisible
+
+**Symptom:** Set `shapeLayer.path = somePath`; nothing appears on screen.
+Gesture/callback runs fine, shapeLayer is added to a visible superlayer,
+but the rectangle is nowhere to be found.
+
+**Cause:** A `CAShapeLayer` with default `.zero` bounds has no valid
+rendering viewport. The path is set but the layer's content rect is
+empty; in practice Core Animation renders nothing. Setting
+`masksToBounds = false` isn't enough.
+
+**Fix:** If you must use `CAShapeLayer`, set `shapeLayer.frame = bounds`
+in `layoutSubviews`. **Better:** for simple drag previews, skip
+`CAShapeLayer` entirely — use a plain `UIView` child with
+`backgroundColor` + `layer.borderColor` + `layer.borderWidth`, set its
+`frame` on each pan-update. A `UIView` with a frame draws reliably;
+it's what iOS does best. You lose the dashed-line aesthetic but gain
+correctness.
+
+### 7. Pan gestures on a container above PDFView are fragile
+
+**Symptom:** One-finger drag on the PDF doesn't trigger your pan
+gesture. No preview, no callback, nothing.
+
+**Cause:** PDFView installs several recognizers internally (scroll
+pan, selection long-press, tap). Even with our
+`shouldRecognizeSimultaneouslyWith` returning true and PDFView's
+scroll pan configured for 2+ touches, other internal recognizers can
+claim the single-finger touch before our container-level recognizer
+arbitrates.
+
+**Fix:** Put the pan gesture on a SIBLING overlay view sitting ABOVE
+the PDFView, with `isUserInteractionEnabled = true`. Then override
+`point(inside:with:)` on the overlay to return `false` when
+`event.allTouches.count > 1`, so multi-touch events skip the overlay
+and reach PDFView's scroll directly:
+
+```swift
+override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+    if let event, (event.allTouches?.count ?? 1) > 1 {
+        return false   // pass through to PDFView below
+    }
+    return super.point(inside: point, with: event)
+}
+```
+
+This is much more reliable than trying to win gesture-recognizer
+arbitration with PDFKit's internals.
+
+### 8. PDFKit annotations added programmatically don't always redraw
+
+**Symptom:** After `page.addAnnotation(annot)`, the rectangle doesn't
+appear until the user scrolls or zooms the PDF.
+
+**Cause:** In `.singlePageContinuous` display mode, PDFKit's
+auto-refresh after an annotation mutation is unreliable.
+
+**Fix:** Call both `pdfView.layoutDocumentView()` and
+`pdfView.setNeedsDisplay()` after annotation mutations, and
+dispatch-async a second pair on the next run loop to catch the case
+where the first pass beat PDFView's own initial layout.
+
+### 9. Heavy synchronous work in async function without `autoreleasepool`
 
 **Symptom:** Memory spikes on OCR across multi-page PDFs; OOM on older
 iPads.

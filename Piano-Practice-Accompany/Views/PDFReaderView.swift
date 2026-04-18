@@ -6,9 +6,9 @@ import UIKit
 /// objects attached to the in-memory PDFDocument. PDFKit handles scroll,
 /// zoom, and rotation natively.
 ///
-/// When `drawingEnabled` is true, a 1-finger pan on the container draws a
-/// rectangle (shown as a CAShapeLayer preview on a non-interactive sibling
-/// view); 2-finger pan reaches PDFView's internal scroll for panning.
+/// When `drawingEnabled` is true, a PDFDrawingView overlay captures
+/// 1-finger pans for drawing rectangles. Multi-touch passes through to
+/// PDFView via hit-testing so two-finger-pan / pinch still work.
 struct PDFReaderView: UIViewRepresentable {
     let pdfFilename: String
     let segments: [Segment]
@@ -64,9 +64,6 @@ final class PDFReaderContainerView: UIView {
     private var annotationMap: [UUID: [PDFAnnotation]] = [:]
 
     private var tapRecognizer: UITapGestureRecognizer!
-    private var drawPanRecognizer: UIPanGestureRecognizer!
-    private var drawStart: CGPoint?
-    private var drawCurrent: CGPoint?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -95,6 +92,10 @@ final class PDFReaderContainerView: UIView {
         ])
 
         drawingView.translatesAutoresizingMaskIntoConstraints = false
+        drawingView.pdfView = pdfView
+        drawingView.onRectangleFinished = { [weak self] pageIndex, rect in
+            self?.coordinator?.onRectangleDrawn(pageIndex, rect)
+        }
         addSubview(drawingView)
         NSLayoutConstraint.activate([
             drawingView.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -102,16 +103,6 @@ final class PDFReaderContainerView: UIView {
             drawingView.topAnchor.constraint(equalTo: topAnchor),
             drawingView.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
-
-        // Single-finger pan lives on the container so multi-touch can pass
-        // through to PDFView's internal scroll (which we configure to
-        // require 2 touches during drawing).
-        drawPanRecognizer = UIPanGestureRecognizer(target: self, action: #selector(handleDrawPan(_:)))
-        drawPanRecognizer.minimumNumberOfTouches = 1
-        drawPanRecognizer.maximumNumberOfTouches = 1
-        drawPanRecognizer.delegate = self
-        drawPanRecognizer.isEnabled = false
-        addGestureRecognizer(drawPanRecognizer)
 
         tapRecognizer = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         tapRecognizer.delegate = self
@@ -130,17 +121,22 @@ final class PDFReaderContainerView: UIView {
             DispatchQueue.main.async { [weak self] in
                 self?.applyScrollTouchPolicy()
                 self?.syncAnnotations()
+                self?.nudgeAnnotationDisplay()
             }
         }
         currentSegments = segments
         currentSelectedId = selectedSegmentId
         self.drawingEnabled = drawingEnabled
-        drawPanRecognizer.isEnabled = drawingEnabled
-        if !drawingEnabled {
-            drawingView.clearPreview()
-        }
+        drawingView.isHidden = !drawingEnabled
         applyScrollTouchPolicy()
         syncAnnotations()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // PDFKit sometimes rebuilds its internal scroll view on layout
+        // passes; keep our touch policy sticky so 2-finger pan survives.
+        applyScrollTouchPolicy()
     }
 
     private func applyScrollTouchPolicy() {
@@ -184,9 +180,19 @@ final class PDFReaderContainerView: UIView {
             annotationMap[segment.id] = newAnnots
         }
 
-        // Nudge PDFKit to redraw — annotations added via addAnnotation don't
-        // always trigger an automatic refresh in singlePageContinuous mode.
+        nudgeAnnotationDisplay()
+    }
+
+    /// PDFKit's singlePageContinuous mode doesn't always redraw after
+    /// `addAnnotation` — force the issue with a layout pass plus an async
+    /// second pass after the current run loop completes.
+    private func nudgeAnnotationDisplay() {
         pdfView.layoutDocumentView()
+        pdfView.setNeedsDisplay()
+        DispatchQueue.main.async { [weak self] in
+            self?.pdfView.layoutDocumentView()
+            self?.pdfView.setNeedsDisplay()
+        }
     }
 
     private func makeAnnotation(for segment: Segment,
@@ -217,68 +223,6 @@ final class PDFReaderContainerView: UIView {
         }
     }
 
-    // MARK: - Draw pan handling
-
-    @objc private func handleDrawPan(_ recognizer: UIPanGestureRecognizer) {
-        guard drawingEnabled else { return }
-        let point = recognizer.location(in: self)
-        switch recognizer.state {
-        case .began:
-            drawStart = point
-            drawCurrent = point
-            drawingView.showPreview(rect: previewRect(from: point, to: point))
-        case .changed:
-            drawCurrent = point
-            if let start = drawStart {
-                drawingView.showPreview(rect: previewRect(from: start, to: point))
-            }
-        case .ended:
-            defer {
-                drawStart = nil
-                drawCurrent = nil
-                drawingView.clearPreview()
-            }
-            guard let start = drawStart, let end = drawCurrent else { return }
-            commitRect(from: start, to: end)
-        case .cancelled, .failed:
-            drawStart = nil
-            drawCurrent = nil
-            drawingView.clearPreview()
-        default:
-            break
-        }
-    }
-
-    private func previewRect(from a: CGPoint, to b: CGPoint) -> CGRect {
-        CGRect(
-            x: min(a.x, b.x),
-            y: min(a.y, b.y),
-            width: abs(b.x - a.x),
-            height: abs(b.y - a.y)
-        )
-    }
-
-    private func commitRect(from start: CGPoint, to end: CGPoint) {
-        let viewRect = previewRect(from: start, to: end)
-        guard viewRect.width > 20, viewRect.height > 12 else { return }
-        guard let doc = pdfView.document else { return }
-        guard let page = pdfView.page(for: start, nearest: true) else { return }
-
-        let tl = pdfView.convert(CGPoint(x: viewRect.minX, y: viewRect.minY), to: page)
-        let br = pdfView.convert(CGPoint(x: viewRect.maxX, y: viewRect.maxY), to: page)
-        let pdfRect = CGRect(
-            x: min(tl.x, br.x),
-            y: min(tl.y, br.y),
-            width: abs(br.x - tl.x),
-            height: abs(br.y - tl.y)
-        )
-        let pageBounds = page.bounds(for: .mediaBox)
-        let clipped = pdfRect.intersection(pageBounds)
-        guard clipped.width > 4, clipped.height > 4 else { return }
-        let pageIndex = doc.index(for: page)
-        coordinator?.onRectangleDrawn(pageIndex, clipped)
-    }
-
     // MARK: - Tap hit-testing
 
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
@@ -307,7 +251,6 @@ final class PDFReaderContainerView: UIView {
 extension PDFReaderContainerView: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        // Allow our tap/draw to coexist with PDFKit's own pinch/scroll.
         true
     }
 }

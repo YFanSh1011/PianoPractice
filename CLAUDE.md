@@ -5,29 +5,47 @@ bug patterns that recur. Read it before reaching for these tools again.
 
 ## Recurring mistakes
 
-### 1. Custom overlay views for PDF highlights
+### 1. Drawing highlights on a PDF — use a custom PDFPage subclass, NOT annotations
 
-**Symptom:** Rectangles drift when the user pans or zooms the PDF, or are
-offset after horizontal scroll.
+**Evolution of this bug:**
+1. First attempt used a sibling `UIView` doing page→view coordinate math
+   on every scroll tick — drifted under zoom, broke when PDFKit recreated
+   its internal scroll view. **Rejected.**
+2. Second attempt used `PDFAnnotationSquare` added via
+   `page.addAnnotation`. Fixed the drift, but on iPadOS 26 the annotations
+   don't reliably redraw in `.singlePageContinuous` mode — they go
+   invisible after `addAnnotation` until the user scrolls or zooms. No
+   amount of `layoutDocumentView()` + `setNeedsDisplay()` + async re-layout
+   is consistently enough. **Rejected.**
+3. **Correct approach:** subclass `PDFPage`, override
+   `draw(with:to:)`, and fill/stroke rectangles in the page's own render
+   cycle. PDFKit calls this method on every zoom/scroll/redraw, so our
+   highlights are part of the page content. No refresh dance, no
+   coordinate math, no drift. See `SegmentHighlightPage`.
 
-**Cause:** A sibling `UIView` drawing highlights converts page-space rects
-to view-space on every scroll tick. The scroll-delegate hook into PDFKit's
-internal `UIScrollView` is fragile — it breaks when PDFKit recreates the
-scroll view on document reload.
+**Install the subclass via PDFDocumentDelegate:**
+```swift
+class Delegate: NSObject, PDFDocumentDelegate {
+    func classForPage() -> AnyClass { SegmentHighlightPage.self }
+}
+let doc = PDFDocument(url: url)
+doc?.delegate = delegate    // MUST be set before pdfView.document
+pdfView.document = doc
+```
 
-**Fix:** Always use `PDFAnnotationSquare` attached to the in-memory
-`PDFDocument`. PDFKit renders annotations natively as part of the page, so
-scroll / zoom / rotation come for free. The on-disk PDF is never touched
-(annotations are in-memory only).
+The delegate needs strong ownership — keep it as a property on the
+container view, since PDFDocument holds it weakly.
 
-**Places this was hit:**
-- `PDFReaderView` (first fix, committed earlier).
-- `FocusedPDFView` (left with the old pattern — drifted in drill screen
-  and later in the Piece browse gallery). Fixed by rewriting to
-  `PDFAnnotationSquare`.
+To update highlights: iterate pages, set the `overlays` property on each,
+call `pdfView.layoutDocumentView()` + `setNeedsDisplay()`. That's usually
+enough since the next paint calls `draw(with:to:)` which reads the
+overlays.
 
-**If you add another PDF highlight, skip straight to annotations.** Never
-roll a custom `UIView` overlay with manual coordinate math.
+**For tap hit-testing on highlights:** PDFAnnotation had `page.annotation(at:)`
+built in. With custom-draw rectangles, fall back to iterating your
+segment model and doing a `rect.contains(pdfViewConvertedPoint)` check.
+That was already implemented as the fallback path and now becomes the
+primary path.
 
 ### 2. SF Symbol names invented, not verified
 

@@ -2,10 +2,10 @@ import SwiftUI
 import PDFKit
 import UIKit
 
-/// PDF rendering focused on a single segment's bounds. Used during drills
-/// and in the Piece surface's Browse gallery. The highlight is drawn as a
-/// PDFAnnotationSquare attached to the page, so PDFKit handles all
-/// scroll/zoom/rotation — no custom coordinate tracking.
+/// PDF rendering focused on a single segment's bounds. Uses
+/// SegmentHighlightPage to draw the focus rectangle directly into the
+/// page's native render cycle — PDFKit handles scroll / zoom / rotation
+/// with no custom coordinate tracking.
 struct FocusedPDFView: UIViewRepresentable {
     let pdfFilename: String
     let pageIndex: Int
@@ -25,7 +25,9 @@ final class FocusedPDFContainer: UIView {
     private var currentFilename: String?
     private var currentPageIndex: Int?
     private var currentRect: CGRect?
-    private var highlightAnnotation: PDFAnnotation?
+
+    private let pageDelegate = SegmentHighlightDocumentDelegate()
+    private let focusSegmentId = UUID()  // stable sentinel; content of hit-test doesn't matter here
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -43,6 +45,7 @@ final class FocusedPDFContainer: UIView {
         pdfView.autoScales = true
         pdfView.displayMode = .singlePage
         pdfView.displayDirection = .vertical
+        pdfView.displayBox = .mediaBox
         pdfView.minScaleFactor = 0.2
         pdfView.maxScaleFactor = 5
         addSubview(pdfView)
@@ -63,9 +66,10 @@ final class FocusedPDFContainer: UIView {
         let needsRefocus = needsReload || currentPageIndex != pageIndex || currentRect != focusRect
         if needsReload {
             let url = PDFFileManager.shared.url(for: filename)
-            pdfView.document = PDFDocument(url: url)
+            let doc = PDFDocument(url: url)
+            doc?.delegate = pageDelegate
+            pdfView.document = doc
             currentFilename = filename
-            highlightAnnotation = nil
         }
         if needsRefocus {
             currentPageIndex = pageIndex
@@ -93,25 +97,29 @@ final class FocusedPDFContainer: UIView {
     }
 
     private func refreshHighlight() {
-        // Remove any prior annotation.
-        if let old = highlightAnnotation {
-            old.page?.removeAnnotation(old)
-            highlightAnnotation = nil
-        }
         guard let doc = pdfView.document,
               let idx = currentPageIndex,
               idx >= 0, idx < doc.pageCount,
-              let page = doc.page(at: idx),
               let rect = currentRect else { return }
-        let annotation = PDFAnnotation(bounds: rect, forType: .square, withProperties: nil)
-        annotation.color = UIColor.systemBlue.withAlphaComponent(0.9)
-        annotation.interiorColor = UIColor.systemBlue.withAlphaComponent(0.2)
-        let border = PDFBorder()
-        border.lineWidth = 2
-        border.style = .solid
-        annotation.border = border
-        page.addAnnotation(annotation)
-        highlightAnnotation = annotation
+        // Clear overlays on every page of this focused document.
+        for pageIndex in 0..<doc.pageCount {
+            if let page = doc.page(at: pageIndex) as? SegmentHighlightPage {
+                page.overlays = []
+            }
+        }
+        // Apply the single focus overlay to the target page.
+        if let page = doc.page(at: idx) as? SegmentHighlightPage {
+            page.overlays = [
+                SegmentHighlightPage.Overlay(
+                    segmentId: focusSegmentId,
+                    rect: rect,
+                    color: .systemBlue,
+                    isSelected: false
+                )
+            ]
+        }
+        pdfView.layoutDocumentView()
+        pdfView.setNeedsDisplay()
     }
 
     private var lastFocusSize: CGSize = .zero

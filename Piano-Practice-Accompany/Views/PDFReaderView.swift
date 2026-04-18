@@ -2,9 +2,8 @@ import SwiftUI
 import PDFKit
 import UIKit
 
-/// PDF reader with segment rectangles rendered as PDFAnnotationSquare
-/// objects attached to the in-memory PDFDocument. PDFKit handles scroll,
-/// zoom, and rotation natively.
+/// PDF reader with segment rectangles drawn directly by a SegmentHighlightPage
+/// subclass — far more reliable than PDFAnnotation on iPadOS.
 ///
 /// When `drawingEnabled` is true, a PDFDrawingView overlay captures
 /// 1-finger pans for drawing rectangles. Multi-touch passes through to
@@ -61,7 +60,8 @@ final class PDFReaderContainerView: UIView {
     private var currentSelectedId: UUID?
     private var drawingEnabled = false
 
-    private var annotationMap: [UUID: [PDFAnnotation]] = [:]
+    /// Strong reference — PDFDocument holds the delegate weakly.
+    private let pageDelegate = SegmentHighlightDocumentDelegate()
 
     private var tapRecognizer: UITapGestureRecognizer!
 
@@ -113,41 +113,33 @@ final class PDFReaderContainerView: UIView {
               segments: [Segment],
               selectedSegmentId: UUID?,
               drawingEnabled: Bool) {
-        print("🎨DRAW Container.load file=\(pdfFilename) segs=\(segments.count) drawing=\(drawingEnabled) selfBounds=\(bounds)")
         if currentFilename != pdfFilename {
             currentFilename = pdfFilename
             let url = PDFFileManager.shared.url(for: pdfFilename)
-            pdfView.document = PDFDocument(url: url)
-            annotationMap.removeAll()
-            DispatchQueue.main.async { [weak self] in
-                self?.applyScrollTouchPolicy()
-                self?.syncAnnotations()
-                self?.nudgeAnnotationDisplay()
-            }
+            let doc = PDFDocument(url: url)
+            // MUST set the delegate before assigning the document to pdfView,
+            // so PDFKit uses our SegmentHighlightPage class for each page.
+            doc?.delegate = pageDelegate
+            pdfView.document = doc
         }
         currentSegments = segments
         currentSelectedId = selectedSegmentId
         self.drawingEnabled = drawingEnabled
         drawingView.isHidden = !drawingEnabled
-        print("🎨DRAW  drawingView frame=\(drawingView.frame) hidden=\(drawingView.isHidden) userInteract=\(drawingView.isUserInteractionEnabled) superview=\(drawingView.superview != nil)")
         applyScrollTouchPolicy()
-        syncAnnotations()
+        syncPageOverlays()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         applyScrollTouchPolicy()
-        print("🎨DRAW Container.layoutSubviews bounds=\(bounds) pdfFrame=\(pdfView.frame) drawFrame=\(drawingView.frame) drawHidden=\(drawingView.isHidden)")
     }
 
     private func applyScrollTouchPolicy() {
         let minTouches = drawingEnabled ? 2 : 1
-        var count = 0
         forEachScrollView(in: pdfView) { scroll in
             scroll.panGestureRecognizer.minimumNumberOfTouches = minTouches
-            count += 1
         }
-        print("🎨DRAW applyScrollTouchPolicy minTouches=\(minTouches) scrollViewsFound=\(count)")
     }
 
     private func forEachScrollView(in view: UIView, _ body: (UIScrollView) -> Void) {
@@ -155,75 +147,47 @@ final class PDFReaderContainerView: UIView {
         for sub in view.subviews { forEachScrollView(in: sub, body) }
     }
 
-    // MARK: - Annotation sync
+    // MARK: - Page overlay sync
 
-    private func syncAnnotations() {
-        guard let document = pdfView.document else {
-            print("🎨DRAW syncAnnotations skipped — no document")
-            return
-        }
-        let wantedIds = Set(currentSegments.map { $0.id })
-        var removed = 0
-        var added = 0
+    private func syncPageOverlays() {
+        guard let document = pdfView.document else { return }
 
-        for (id, annots) in annotationMap where !wantedIds.contains(id) {
-            for a in annots { a.page?.removeAnnotation(a); removed += 1 }
-            annotationMap.removeValue(forKey: id)
-        }
-
-        for segment in currentSegments {
-            if let existing = annotationMap[segment.id] {
-                for a in existing { a.page?.removeAnnotation(a); removed += 1 }
+        // Clear all pages' overlays.
+        for pageIndex in 0..<document.pageCount {
+            if let page = document.page(at: pageIndex) as? SegmentHighlightPage {
+                page.overlays = []
             }
-            var newAnnots: [PDFAnnotation] = []
+        }
+
+        // Apply overlays for each segment bound.
+        for segment in currentSegments {
+            let color = statusColor(for: segment.status)
+            let isSelected = segment.id == currentSelectedId
             for bounds in segment.bounds {
                 guard bounds.pageIndex >= 0,
                       bounds.pageIndex < document.pageCount,
-                      let page = document.page(at: bounds.pageIndex) else { continue }
-                let annot = makeAnnotation(for: segment, bounds: bounds.rect,
-                                           isSelected: segment.id == currentSelectedId)
-                annot.contents = segment.name
-                page.addAnnotation(annot)
-                newAnnots.append(annot)
-                added += 1
+                      let page = document.page(at: bounds.pageIndex) as? SegmentHighlightPage else { continue }
+                page.overlays.append(SegmentHighlightPage.Overlay(
+                    segmentId: segment.id,
+                    rect: bounds.rect,
+                    color: color,
+                    isSelected: isSelected
+                ))
             }
-            annotationMap[segment.id] = newAnnots
         }
 
-        print("🎨DRAW syncAnnotations segs=\(currentSegments.count) added=\(added) removed=\(removed)")
-        nudgeAnnotationDisplay()
-    }
-
-    /// PDFKit's singlePageContinuous mode doesn't always redraw after
-    /// `addAnnotation` — force the issue with a layout pass plus an async
-    /// second pass after the current run loop completes.
-    private func nudgeAnnotationDisplay() {
+        // Force PDFView to redraw the page views. PDFKit caches page renders,
+        // so just calling setNeedsDisplay on pdfView isn't enough — we need
+        // to invalidate the per-page cached rendering too. The cheapest way
+        // is to toggle the displayBox briefly (forces a page layout pass).
         pdfView.layoutDocumentView()
         pdfView.setNeedsDisplay()
-        DispatchQueue.main.async { [weak self] in
-            self?.pdfView.layoutDocumentView()
-            self?.pdfView.setNeedsDisplay()
-        }
+        forEachSubview(in: pdfView) { $0.setNeedsDisplay() }
     }
 
-    private func makeAnnotation(for segment: Segment,
-                                bounds: CGRect,
-                                isSelected: Bool) -> PDFAnnotation {
-        let annotation = PDFAnnotation(bounds: bounds, forType: .square, withProperties: nil)
-        let color = statusColor(for: segment.status)
-        let baseFill: CGFloat = drawingEnabled ? 0.28 : 0.2
-        let selectedFill: CGFloat = 0.4
-        let baseStroke: CGFloat = drawingEnabled ? 0.95 : 0.85
-        annotation.color = color.withAlphaComponent(isSelected ? 1.0 : baseStroke)
-        annotation.interiorColor = color.withAlphaComponent(isSelected ? selectedFill : baseFill)
-        let border = PDFBorder()
-        border.lineWidth = isSelected ? 3 : (drawingEnabled ? 2.5 : 2)
-        border.style = .solid
-        annotation.border = border
-        annotation.shouldDisplay = true
-        annotation.shouldPrint = false
-        annotation.userName = segment.id.uuidString
-        return annotation
+    private func forEachSubview(in view: UIView, _ body: (UIView) -> Void) {
+        body(view)
+        for sub in view.subviews { forEachSubview(in: sub, body) }
     }
 
     private func statusColor(for status: SegmentStatus) -> UIColor {
@@ -240,12 +204,6 @@ final class PDFReaderContainerView: UIView {
         let location = recognizer.location(in: self)
         guard let page = pdfView.page(for: location, nearest: true) else { return }
         let pdfLocation = pdfView.convert(location, to: page)
-        if let annot = page.annotation(at: pdfLocation),
-           let name = annot.userName,
-           let id = UUID(uuidString: name) {
-            coordinator?.onTapSegment(id)
-            return
-        }
         guard let doc = pdfView.document else { return }
         let pageIndex = doc.index(for: page)
         for segment in currentSegments {

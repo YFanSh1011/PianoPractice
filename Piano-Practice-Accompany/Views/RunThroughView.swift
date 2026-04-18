@@ -1,9 +1,9 @@
 import SwiftUI
 import PDFKit
 
-/// Hi-fi run-through (§3.4). Dark chrome mirroring the drill screen, but
-/// with a simpler sidebar (tempo + metronome toggle) and a large accent
-/// "Finished run-through" CTA pinned to the bottom of the rail.
+/// Run-through screen — light palette, full-height score on the left,
+/// compact right rail with tempo + metronome toggle + the finish CTA
+/// at the bottom.
 struct RunThroughView: View {
     @Bindable var state: AppState
 
@@ -20,19 +20,22 @@ struct RunThroughView: View {
 
     var body: some View {
         ZStack {
-            Color.ppDarkBg.ignoresSafeArea()
+            Color.ppBg.ignoresSafeArea()
             VStack(spacing: 0) {
                 topBar
                 HStack(alignment: .top, spacing: 0) {
                     stage
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Rectangle()
+                        .frame(width: 1)
+                        .foregroundStyle(Color.ppLine)
                     sidebar
                         .frame(width: 300)
+                        .background(Color.ppPaper)
                 }
                 .frame(maxHeight: .infinity)
             }
         }
-        .preferredColorScheme(.dark)
         .onAppear {
             if let p = piece, let t = p.targetTempo ?? p.detectedTempo {
                 tempo = t
@@ -68,32 +71,30 @@ struct RunThroughView: View {
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            Button { showEndSessionConfirm = true } label: {
-                Label("End session", systemImage: "xmark")
-                    .font(PPFont.ui(13, weight: .medium))
-                    .foregroundStyle(Color.ppDarkText)
-                    .padding(.horizontal, 12)
-                    .frame(height: 32)
-                    .background(Color.white.opacity(0.06))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            PPButton(.default, size: .sm) {
+                showEndSessionConfirm = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "xmark")
+                    Text("End session")
+                }
             }
-            .buttonStyle(.plain)
+
             Spacer()
+
             VStack(spacing: 2) {
                 Text("Run-through")
                     .font(PPFont.display(16, weight: .medium))
-                    .foregroundStyle(Color.ppDarkText)
+                    .foregroundStyle(Color.ppInk)
                 if let piece {
                     Text(piece.name)
                         .font(PPFont.small)
-                        .foregroundStyle(Color.ppDarkText2)
+                        .foregroundStyle(Color.ppMuted)
                 }
             }
+
             Spacer()
+
             if state.audioRecorder.isRecording {
                 Pill("REC", style: .rec)
             }
@@ -103,8 +104,8 @@ struct RunThroughView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
-        .background(Color.ppDarkBg2)
-        .overlay(Rectangle().frame(height: 1).foregroundStyle(Color.ppDarkLine),
+        .background(Color.ppPaper)
+        .overlay(Rectangle().frame(height: 1).foregroundStyle(Color.ppLine),
                  alignment: .bottom)
     }
 
@@ -118,12 +119,12 @@ struct RunThroughView: View {
     // MARK: - Stage
 
     private var stage: some View {
-        Group {
+        ZStack {
+            Color.ppPaper2
             if let piece {
                 SimplePDFReader(pdfFilename: piece.pdfFilename)
-                    .background(Color.ppDarkBg)
-            } else {
-                Color.ppDarkBg
+                    .padding(.vertical, 16)
+                    .padding(.horizontal, 16)
             }
         }
     }
@@ -132,41 +133,38 @@ struct RunThroughView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 18) {
-            DarkSidebarCard {
+            Card(.tight) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Tempo")
-                        .font(PPFont.caption)
-                        .tracking(1.6)
-                        .foregroundStyle(Color.ppDarkText2)
+                    Text("Tempo").ppSectionLabel()
                     HStack(alignment: .lastTextBaseline, spacing: 6) {
                         Text("\(tempo)")
-                            .font(PPFont.mono(48, weight: .semibold))
-                            .foregroundStyle(Color.ppDarkText)
+                            .font(PPFont.mono(38, weight: .semibold))
+                            .foregroundStyle(Color.ppInk)
                         Text("bpm")
                             .font(PPFont.ui(12))
-                            .foregroundStyle(Color.ppDarkText2)
+                            .foregroundStyle(Color.ppMuted)
                     }
                     HStack(spacing: 8) {
-                        darkStepper(system: "minus") {
+                        lightStepper(system: "minus") {
                             tempo = max(40, tempo - 5)
                         }
                         Spacer()
-                        darkStepper(system: "plus") {
+                        lightStepper(system: "plus") {
                             tempo = min(240, tempo + 5)
                         }
                     }
                 }
             }
 
-            DarkSidebarCard {
+            Card(.tight) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Metronome")
                             .font(PPFont.bodyStrong)
-                            .foregroundStyle(Color.ppDarkText)
+                            .foregroundStyle(Color.ppInk)
                         Text(metronomeRunning ? "Running" : "Off")
                             .font(PPFont.small)
-                            .foregroundStyle(Color.ppDarkText2)
+                            .foregroundStyle(Color.ppMuted)
                     }
                     Spacer()
                     Button {
@@ -179,9 +177,10 @@ struct RunThroughView: View {
                     } label: {
                         Image(systemName: metronomeRunning ? "metronome.fill" : "metronome")
                             .font(.title3)
-                            .foregroundStyle(metronomeRunning ? Color.ppAccent : Color.ppDarkText)
+                            .foregroundStyle(metronomeRunning ? .white : Color.ppInk2)
                             .frame(width: 44, height: 44)
-                            .background(Color.white.opacity(0.06))
+                            .background(metronomeRunning ? Color.ppAccent : Color.ppPaper2)
+                            .overlay(Circle().strokeBorder(Color.ppLine, lineWidth: metronomeRunning ? 0 : 1))
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
@@ -190,40 +189,28 @@ struct RunThroughView: View {
 
             Spacer()
 
-            Button {
+            PPButton(.accent, size: .lg) {
                 showingEndPrompt = true
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark")
                     Text("Finished run-through")
                 }
-                .font(PPFont.ui(15, weight: .semibold))
-                .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
-                .frame(minHeight: 54)
-                .background(Color.ppAccent)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            .buttonStyle(.plain)
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 22)
-        .background(Color.ppDarkBg2)
-        .overlay(
-            Rectangle()
-                .frame(width: 1)
-                .foregroundStyle(Color.ppDarkLine),
-            alignment: .leading
-        )
+        .padding(.horizontal, 20)
+        .padding(.vertical, 20)
     }
 
-    private func darkStepper(system: String, action: @escaping () -> Void) -> some View {
+    private func lightStepper(system: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: system)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color.ppDarkText)
-                .frame(width: 30, height: 30)
-                .background(Color.white.opacity(0.08))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.ppInk2)
+                .frame(width: 28, height: 28)
+                .background(Color.ppPaper2)
+                .overlay(Circle().strokeBorder(Color.ppLine, lineWidth: 1))
                 .clipShape(Circle())
         }
         .buttonStyle(.plain)
@@ -252,7 +239,7 @@ private struct SimplePDFReader: UIViewRepresentable {
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
-        view.backgroundColor = UIColor(Color.ppDarkBg)
+        view.backgroundColor = UIColor(Color.ppPaper2)
         return view
     }
 
@@ -325,23 +312,5 @@ struct RunThroughResultSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
-    }
-}
-
-// MARK: - Dark sidebar card helper (private duplicate of DrillScreen's
-// DarkCard — each file owns its private styles to keep visibility scoped).
-
-private struct DarkSidebarCard<Content: View>: View {
-    @ViewBuilder let content: Content
-    var body: some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(Color.white.opacity(0.04))
-            .overlay(
-                RoundedRectangle(cornerRadius: PPRadius.lg, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: PPRadius.lg, style: .continuous))
     }
 }

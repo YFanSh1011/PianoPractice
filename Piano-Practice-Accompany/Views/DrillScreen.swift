@@ -1,10 +1,10 @@
 import SwiftUI
 import PDFKit
 
-/// Hi-fi drill screen (§3.3). Dark palette, two-pane layout: the centered
-/// focused PDF stage on the left and a 320pt sidebar on the right with
-/// tempo, consecutive-clean progress, and a recent-attempts list. A
-/// bottom action bar holds the Rough / Clean buttons.
+/// Drill screen — light palette. Left pane is the focused score taking
+/// the full pane. Right sidebar has the segment identity, the Rough /
+/// Clean (or Solid / Mixed / Rough) action buttons at the top,
+/// tempo + consecutive-clean cards, and the recent-attempts list.
 struct DrillScreen: View {
     let state: AppState
     let segment: Segment
@@ -76,20 +76,22 @@ struct DrillScreen: View {
 
     var body: some View {
         ZStack {
-            Color.ppDarkBg.ignoresSafeArea()
+            Color.ppBg.ignoresSafeArea()
             VStack(spacing: 0) {
                 topBar
                 HStack(alignment: .top, spacing: 0) {
                     stage
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Rectangle()
+                        .frame(width: 1)
+                        .foregroundStyle(Color.ppLine)
                     sidebar
-                        .frame(width: 320)
+                        .frame(width: 340)
+                        .background(Color.ppPaper)
                 }
                 .frame(maxHeight: .infinity)
-                bottomBar
             }
         }
-        .preferredColorScheme(.dark)
         .onAppear {
             startedAt = Date()
             metronome.start(bpm: tempo)
@@ -122,26 +124,20 @@ struct DrillScreen: View {
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            Button { onAbort() } label: {
-                Label("End session", systemImage: "xmark")
-                    .font(PPFont.ui(13, weight: .medium))
-                    .foregroundStyle(Color.ppDarkText)
-                    .padding(.horizontal, 12)
-                    .frame(height: 32)
-                    .background(Color.white.opacity(0.06))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            PPButton(.default, size: .sm) {
+                onAbort()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "xmark")
+                    Text("End session")
+                }
             }
-            .buttonStyle(.plain)
 
             Spacer()
 
             Text(piece.name)
                 .font(PPFont.ui(13, weight: .medium))
-                .foregroundStyle(Color.ppDarkText2)
+                .foregroundStyle(Color.ppMuted)
 
             Spacer()
 
@@ -152,26 +148,22 @@ struct DrillScreen: View {
                 Pill(elapsedString(since: session.startedAt), style: .live)
             }
 
-            modeSegmented
+            PPSegmentedControl(
+                options: [
+                    .init(id: DrillMode.rep, label: "Rep"),
+                    .init(id: DrillMode.time, label: "Time"),
+                ],
+                selection: $localMode
+            )
+            .frame(width: 140)
+            .disabled(hasStarted)
+            .opacity(hasStarted ? 0.5 : 1)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
-        .background(Color.ppDarkBg2)
-        .overlay(Rectangle().frame(height: 1).foregroundStyle(Color.ppDarkLine),
+        .background(Color.ppPaper)
+        .overlay(Rectangle().frame(height: 1).foregroundStyle(Color.ppLine),
                  alignment: .bottom)
-    }
-
-    private var modeSegmented: some View {
-        PPSegmentedControl(
-            options: [
-                .init(id: DrillMode.rep, label: "Rep"),
-                .init(id: DrillMode.time, label: "Time"),
-            ],
-            selection: $localMode
-        )
-        .frame(width: 140)
-        .disabled(hasStarted)
-        .opacity(hasStarted ? 0.5 : 1)
     }
 
     private func elapsedString(since start: Date) -> String {
@@ -185,52 +177,56 @@ struct DrillScreen: View {
         return String(format: "%d:%02d", m, s)
     }
 
-    // MARK: - Stage
+    // MARK: - Stage — the score pane, full width & full height
 
     private var stage: some View {
         ZStack {
-            Color.ppDarkBg
+            Color.ppPaper2
             if segment.bounds.indices.contains(currentRegionIndex) {
                 let bounds = segment.bounds[currentRegionIndex]
                 FocusedPDFView(pdfFilename: piece.pdfFilename,
                                pageIndex: bounds.pageIndex,
                                focusRect: bounds.rect)
-                    .frame(maxWidth: 720)
-                    .padding(.vertical, 22)
+                    .padding(.vertical, 16)
+                    .padding(.horizontal, 16)
             }
             if segment.bounds.count > 1 {
-                HStack {
-                    darkChevron(system: "chevron.left") {
-                        currentRegionIndex = max(0, currentRegionIndex - 1)
+                VStack {
+                    HStack {
+                        chevronButton(system: "chevron.left") {
+                            currentRegionIndex = max(0, currentRegionIndex - 1)
+                        }
+                        .disabled(currentRegionIndex == 0)
+                        Spacer()
+                        Text("Region \(currentRegionIndex + 1) of \(segment.bounds.count)")
+                            .font(PPFont.mono(11, weight: .medium))
+                            .foregroundStyle(Color.ppInk2)
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(Color.ppPaper)
+                            .overlay(Capsule().strokeBorder(Color.ppLine, lineWidth: 1))
+                            .clipShape(Capsule())
+                        Spacer()
+                        chevronButton(system: "chevron.right") {
+                            currentRegionIndex = min(segment.bounds.count - 1, currentRegionIndex + 1)
+                        }
+                        .disabled(currentRegionIndex == segment.bounds.count - 1)
                     }
-                    .disabled(currentRegionIndex == 0)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
                     Spacer()
-                    Text("Region \(currentRegionIndex + 1) of \(segment.bounds.count)")
-                        .font(PPFont.mono(11, weight: .medium))
-                        .foregroundStyle(Color.ppDarkText)
-                        .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(Color.white.opacity(0.08))
-                        .clipShape(Capsule())
-                    Spacer()
-                    darkChevron(system: "chevron.right") {
-                        currentRegionIndex = min(segment.bounds.count - 1, currentRegionIndex + 1)
-                    }
-                    .disabled(currentRegionIndex == segment.bounds.count - 1)
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 18)
-                .frame(maxHeight: .infinity, alignment: .top)
             }
         }
     }
 
-    private func darkChevron(system: String, action: @escaping () -> Void) -> some View {
+    private func chevronButton(system: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: system)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color.ppDarkText)
-                .frame(width: 36, height: 36)
-                .background(Color.white.opacity(0.08))
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.ppInk2)
+                .frame(width: 34, height: 34)
+                .background(Color.ppPaper)
+                .overlay(Circle().strokeBorder(Color.ppLine, lineWidth: 1))
                 .clipShape(Circle())
         }
         .buttonStyle(.plain)
@@ -242,6 +238,7 @@ struct DrillScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 segmentIdentityBlock
+                actionButtons
                 tempoCard
                 if localMode == .rep {
                     consecutiveCleanCard
@@ -250,54 +247,162 @@ struct DrillScreen: View {
                 }
                 recentAttemptsCard
             }
-            .padding(.horizontal, 22)
-            .padding(.vertical, 22)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 20)
         }
     }
 
     private var segmentIdentityBlock: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Now drilling")
-                .font(PPFont.caption)
-                .tracking(1.6)
-                .foregroundStyle(Color.ppDarkText2)
+            Text("Now drilling").ppSectionLabel()
             Text(segment.name)
                 .font(PPFont.display(22, weight: .medium))
-                .foregroundStyle(Color.ppDarkText)
+                .foregroundStyle(Color.ppInk)
+                .lineLimit(2)
             if let s = segment.barStart, let e = segment.barEnd, s > 0, e > 0 {
                 Text(s == e ? "Bar \(s)" : "Bars \(s)-\(e)")
                     .font(PPFont.small)
-                    .foregroundStyle(Color.ppDarkText2)
+                    .foregroundStyle(Color.ppMuted)
             }
         }
     }
 
+    // MARK: - Action buttons (moved into the sidebar, compact)
+
+    @ViewBuilder
+    private var actionButtons: some View {
+        switch localMode {
+        case .rep:
+            repActionButtons
+        case .time:
+            timeActionButtons
+        }
+    }
+
+    private var repActionButtons: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(consecutiveClean == totalReps
+                 ? "Target hit — tap Clean to finish"
+                 : "Tap after each rep")
+                .font(PPFont.small)
+                .foregroundStyle(Color.ppMuted)
+            HStack(spacing: 10) {
+                Button {
+                    logRep(.rough)
+                } label: {
+                    Text("Rough")
+                        .font(PPFont.ui(14, weight: .semibold))
+                        .foregroundStyle(Color.ppRough)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background(Color.ppRough.opacity(0.08))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: PPRadius.md, style: .continuous)
+                                .strokeBorder(Color.ppRough.opacity(0.4), lineWidth: 1)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: PPRadius.md, style: .continuous))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    logRep(.clean)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark")
+                        Text("Clean")
+                    }
+                    .font(PPFont.ui(14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .background(Color.ppClean)
+                    .clipShape(RoundedRectangle(cornerRadius: PPRadius.md, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var timeActionButtons: some View {
+        if !timerActive && !timeModeCompleted {
+            PPButton(.accent, size: .lg) {
+                startTimer()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "play.fill")
+                    Text("Start drill")
+                }
+                .frame(maxWidth: .infinity)
+            }
+        } else if timerActive {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Drilling")
+                    .font(PPFont.small)
+                    .foregroundStyle(Color.ppMuted)
+                Text("\(formatTime(timerRemaining)) remaining")
+                    .font(PPFont.mono(14, weight: .medium))
+                    .foregroundStyle(Color.ppInk)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("How did that feel?")
+                    .font(PPFont.small)
+                    .foregroundStyle(Color.ppMuted)
+                HStack(spacing: 8) {
+                    overallButton("Solid", .solid, tint: .ppClean, filled: true)
+                    overallButton("Mixed", .mixed, tint: .ppMixed, filled: false)
+                    overallButton("Rough", .roughOverall, tint: .ppRough, filled: false)
+                }
+            }
+        }
+    }
+
+    private func overallButton(_ title: String, _ result: AttemptResult,
+                               tint: Color, filled: Bool) -> some View {
+        Button {
+            saveTimeMode(result: result)
+        } label: {
+            Text(title)
+                .font(PPFont.ui(13, weight: .semibold))
+                .foregroundStyle(filled ? .white : tint)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(filled ? tint : Color.clear)
+                .overlay(
+                    RoundedRectangle(cornerRadius: PPRadius.md, style: .continuous)
+                        .strokeBorder(tint.opacity(filled ? 1 : 0.4), lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: PPRadius.md, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Cards
+
     private var tempoCard: some View {
-        DarkCard {
+        Card(.tight) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .lastTextBaseline, spacing: 6) {
                     Text("\(tempo)")
-                        .font(PPFont.mono(64, weight: .semibold))
-                        .foregroundStyle(Color.ppDarkText)
+                        .font(PPFont.mono(42, weight: .semibold))
+                        .foregroundStyle(Color.ppInk)
                     Text("bpm")
-                        .font(PPFont.ui(14))
-                        .foregroundStyle(Color.ppDarkText2)
+                        .font(PPFont.ui(13))
+                        .foregroundStyle(Color.ppMuted)
                 }
                 metronomeDots
                 HStack(spacing: 8) {
-                    darkStepper(system: "minus") {
+                    lightStepper(system: "minus") {
                         tempo = max(40, tempo - 5)
                     }
                     .disabled(hasStarted)
                     Spacer()
-                    darkStepper(system: "plus") {
+                    lightStepper(system: "plus") {
                         tempo = min(240, tempo + 5)
                     }
                     .disabled(hasStarted)
                 }
                 Text("Target \(segment.targetTempo) · Final \(RecommendationEngine.pieceFinalTempo(for: segment, piece: piece)) bpm")
                     .font(PPFont.mono(11))
-                    .foregroundStyle(Color.ppDarkText2)
+                    .foregroundStyle(Color.ppMuted)
             }
         }
     }
@@ -309,50 +414,48 @@ struct DrillScreen: View {
                 Circle()
                     .fill(
                         idx == 0
-                            ? Color.ppAccent2.opacity(active ? 1 : 0.6)
-                            : Color.ppAccent.opacity(active ? 1 : 0.25)
+                            ? Color.ppAccent2.opacity(active ? 1 : 0.4)
+                            : Color.ppAccent.opacity(active ? 1 : 0.15)
                     )
-                    .frame(width: 10, height: 10)
+                    .frame(width: 9, height: 9)
                     .scaleEffect(active ? 1.15 : 1.0)
                     .animation(.easeInOut(duration: 0.1), value: active)
             }
         }
     }
 
-    private func darkStepper(system: String, action: @escaping () -> Void) -> some View {
+    private func lightStepper(system: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: system)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color.ppDarkText)
-                .frame(width: 30, height: 30)
-                .background(Color.white.opacity(0.08))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.ppInk2)
+                .frame(width: 28, height: 28)
+                .background(Color.ppPaper2)
+                .overlay(Circle().strokeBorder(Color.ppLine, lineWidth: 1))
                 .clipShape(Circle())
         }
         .buttonStyle(.plain)
     }
 
     private var consecutiveCleanCard: some View {
-        DarkCard {
+        Card(.tight) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Consecutive clean")
-                    .font(PPFont.caption)
-                    .tracking(1.6)
-                    .foregroundStyle(Color.ppDarkText2)
+                Text("Consecutive clean").ppSectionLabel()
                 HStack(alignment: .lastTextBaseline, spacing: 4) {
                     Text("\(consecutiveClean)")
-                        .font(PPFont.mono(36, weight: .semibold))
-                        .foregroundStyle(Color.ppDarkText)
+                        .font(PPFont.mono(30, weight: .semibold))
+                        .foregroundStyle(Color.ppInk)
                         .scaleEffect(flashCounter ? 1.1 : 1.0)
                         .animation(.spring(response: 0.3), value: flashCounter)
                     Text("/ \(totalReps)")
-                        .font(PPFont.mono(20, weight: .regular))
-                        .foregroundStyle(Color.ppDarkText2)
+                        .font(PPFont.mono(18, weight: .regular))
+                        .foregroundStyle(Color.ppMuted)
                 }
-                HStack(spacing: 7) {
+                HStack(spacing: 6) {
                     ForEach(0..<totalReps, id: \.self) { idx in
                         Circle()
-                            .fill(idx < consecutiveClean ? Color.ppClean : Color.white.opacity(0.15))
-                            .frame(width: 10, height: 10)
+                            .fill(idx < consecutiveClean ? Color.ppClean : Color.ppLine)
+                            .frame(width: 9, height: 9)
                     }
                 }
             }
@@ -360,15 +463,12 @@ struct DrillScreen: View {
     }
 
     private var timeModeCard: some View {
-        DarkCard {
+        Card(.tight) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Duration")
-                    .font(PPFont.caption)
-                    .tracking(1.6)
-                    .foregroundStyle(Color.ppDarkText2)
+                Text("Duration").ppSectionLabel()
                 Text(formatTime(timerRemaining))
-                    .font(PPFont.mono(30, weight: .semibold))
-                    .foregroundStyle(Color.ppDarkText)
+                    .font(PPFont.mono(26, weight: .semibold))
+                    .foregroundStyle(Color.ppInk)
                 ProgressView(
                     value: Double(segment.timeModeDurationSeconds - timerRemaining),
                     total: Double(segment.timeModeDurationSeconds)
@@ -379,16 +479,13 @@ struct DrillScreen: View {
     }
 
     private var recentAttemptsCard: some View {
-        DarkCard {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Recent attempts")
-                    .font(PPFont.caption)
-                    .tracking(1.6)
-                    .foregroundStyle(Color.ppDarkText2)
+        Card(.tight) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Recent attempts").ppSectionLabel()
                 if recentAttempts.isEmpty {
                     Text("No attempts logged yet")
                         .font(PPFont.small)
-                        .foregroundStyle(Color.ppDarkText2)
+                        .foregroundStyle(Color.ppMuted)
                 } else {
                     VStack(spacing: 8) {
                         ForEach(recentAttempts) { attempt in
@@ -423,96 +520,16 @@ struct DrillScreen: View {
             Circle().fill(outcome.color).frame(width: 7, height: 7)
             Text(outcome.text)
                 .font(PPFont.ui(12, weight: .medium))
-                .foregroundStyle(Color.ppDarkText)
+                .foregroundStyle(Color.ppInk)
             Spacer()
             Text("\(attempt.tempo) bpm")
                 .font(PPFont.mono(11))
-                .foregroundStyle(Color.ppDarkText2)
-            Text("·").foregroundStyle(Color.ppDarkText2)
+                .foregroundStyle(Color.ppMuted)
+            Text("·").foregroundStyle(Color.ppLineStrong)
             Text(fmt.localizedString(for: attempt.startedAt, relativeTo: Date()))
                 .font(PPFont.mono(11))
-                .foregroundStyle(Color.ppDarkText2)
+                .foregroundStyle(Color.ppMuted)
         }
-    }
-
-    // MARK: - Bottom bar
-
-    private var bottomBar: some View {
-        Group {
-            if localMode == .rep {
-                repBottomBar
-            } else {
-                timeBottomBar
-            }
-        }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 16)
-        .background(Color.ppDarkBg2)
-        .overlay(Rectangle().frame(height: 1).foregroundStyle(Color.ppDarkLine),
-                 alignment: .top)
-    }
-
-    private var repBottomBar: some View {
-        HStack(spacing: 14) {
-            Text("Tap Clean after each clean pass. \(consecutiveClean == totalReps ? "Target hit!" : "Need \(totalReps - consecutiveClean) more")")
-                .font(PPFont.ui(13))
-                .foregroundStyle(Color.ppDarkText2)
-                .lineLimit(2)
-            Spacer()
-            darkButton("Rough", tint: .ppRough, filled: false) {
-                logRep(.rough)
-            }
-            .frame(minWidth: 140, minHeight: 54)
-            darkButton("✓ Clean", tint: .ppClean, filled: true) {
-                logRep(.clean)
-            }
-            .frame(minWidth: 170, minHeight: 54)
-        }
-    }
-
-    private var timeBottomBar: some View {
-        HStack(spacing: 14) {
-            if !timerActive && !timeModeCompleted {
-                Spacer()
-                darkButton("▶ Start drill", tint: .ppAccent, filled: true) {
-                    startTimer()
-                }
-                .frame(minWidth: 220, minHeight: 54)
-                Spacer()
-            } else if timerActive {
-                Text("Drilling for \(segment.timeModeDurationSeconds)s · \(formatTime(timerRemaining)) remaining")
-                    .font(PPFont.ui(13))
-                    .foregroundStyle(Color.ppDarkText2)
-                Spacer()
-            } else {
-                Text("How did that feel?")
-                    .font(PPFont.ui(13))
-                    .foregroundStyle(Color.ppDarkText2)
-                Spacer()
-                HStack(spacing: 10) {
-                    darkButton("Solid", tint: .ppClean, filled: true) { saveTimeMode(result: .solid) }
-                    darkButton("Mixed", tint: .ppMixed, filled: true) { saveTimeMode(result: .mixed) }
-                    darkButton("Rough", tint: .ppRough, filled: true) { saveTimeMode(result: .roughOverall) }
-                }
-            }
-        }
-    }
-
-    private func darkButton(_ title: String, tint: Color, filled: Bool,
-                            action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(PPFont.ui(15, weight: .semibold))
-                .foregroundStyle(filled ? .white : tint)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(filled ? tint : Color.clear)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(filled ? tint : tint.opacity(0.5), lineWidth: 1.5)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: - Logic
@@ -591,23 +608,6 @@ struct DrillScreen: View {
                 }
             }
         }
-    }
-}
-
-// MARK: - DarkCard helper
-
-private struct DarkCard<Content: View>: View {
-    @ViewBuilder let content: Content
-    var body: some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(Color.white.opacity(0.04))
-            .overlay(
-                RoundedRectangle(cornerRadius: PPRadius.lg, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: PPRadius.lg, style: .continuous))
     }
 }
 

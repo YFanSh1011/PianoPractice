@@ -120,6 +120,11 @@ final class PDFReaderContainerView: UIView {
             let url = PDFFileManager.shared.url(for: pdfFilename)
             pdfView.document = PDFDocument(url: url)
             annotationMap.removeAll()
+            // PDFKit re-creates its scroll view on document load, so re-apply
+            // the touch-count policy after the async hand-off.
+            DispatchQueue.main.async { [weak self] in
+                self?.applyScrollTouchPolicy()
+            }
         }
         currentSegments = segments
         currentSelectedId = selectedSegmentId
@@ -127,7 +132,27 @@ final class PDFReaderContainerView: UIView {
         drawingView.isHidden = !drawingEnabled
         drawingView.isUserInteractionEnabled = drawingEnabled
         drawingView.pdfView = pdfView
+        applyScrollTouchPolicy()
         syncAnnotations()
+    }
+
+    /// In drawing mode, one finger should draw rectangles and two fingers
+    /// should pan the PDF. We achieve this by forcing PDFKit's internal
+    /// scroll view's pan recognizer to require 2 touches while drawing is
+    /// on, and restoring 1-touch pan when drawing is off. Pinch-zoom uses a
+    /// separate recognizer and is untouched.
+    private func applyScrollTouchPolicy() {
+        let minTouches = drawingEnabled ? 2 : 1
+        forEachScrollView(in: pdfView) { scroll in
+            scroll.panGestureRecognizer.minimumNumberOfTouches = minTouches
+            // Leave maximumNumberOfTouches alone — its default is UINT_MAX
+            // which is what we want so 2+ fingers still pans.
+        }
+    }
+
+    private func forEachScrollView(in view: UIView, _ body: (UIScrollView) -> Void) {
+        if let scroll = view as? UIScrollView { body(scroll) }
+        for sub in view.subviews { forEachScrollView(in: sub, body) }
     }
 
     // MARK: - Annotation sync

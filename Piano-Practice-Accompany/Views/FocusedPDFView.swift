@@ -37,7 +37,7 @@ final class FocusedPDFContainer: UIView {
     private func setup() {
         pdfView.translatesAutoresizingMaskIntoConstraints = false
         pdfView.backgroundColor = .systemBackground
-        pdfView.autoScales = false
+        pdfView.autoScales = true
         pdfView.displayMode = .singlePage
         pdfView.displayDirection = .vertical
         pdfView.minScaleFactor = 0.2
@@ -106,23 +106,12 @@ final class FocusedPDFContainer: UIView {
               idx >= 0, idx < doc.pageCount,
               let page = doc.page(at: idx),
               let rect = currentRect else { return }
+        // Fit the page at its natural scale (PDFView.autoScales handles that)
+        // and just scroll so the segment is centered. Don't set an explicit
+        // zoom — auto-zoom felt too aggressive. User can pinch to zoom in.
         pdfView.go(to: page)
-        let pageBounds = page.bounds(for: .mediaBox)
-        let padded = rect.insetBy(dx: -rect.width * 0.2, dy: -rect.height * 0.3)
-            .intersection(pageBounds)
-        let viewSize = pdfView.bounds.size
-        guard viewSize.width > 0 && viewSize.height > 0 else { return }
-        let scaleX = viewSize.width / padded.width
-        let scaleY = viewSize.height / padded.height
-        let scale = min(scaleX, scaleY)
-        pdfView.scaleFactor = max(pdfView.minScaleFactor, min(pdfView.maxScaleFactor, scale))
-
-        // Scroll to center of the rect
-        let pagePoint = CGPoint(x: padded.midX, y: padded.midY)
-        let dest = PDFDestination(page: page, at: pagePoint)
-        dest.zoom = pdfView.scaleFactor
+        let dest = PDFDestination(page: page, at: CGPoint(x: rect.midX, y: rect.midY))
         pdfView.go(to: dest)
-
         syncOverlay()
     }
 

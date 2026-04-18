@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Shown as a full-screen cover after a session ends. Presents a module-by-
-/// module timeline, highlights from the session, and a notes field.
+/// Hi-fi session summary (§3.5). Hero title + KPI strip, timeline card,
+/// module rows, highlights, notes. Presented as a full-screen cover.
 struct SessionSummaryView: View {
     @Bindable var state: AppState
     let sessionId: UUID
@@ -9,10 +9,7 @@ struct SessionSummaryView: View {
     @State private var showReview = false
 
     private var session: Session? { state.session(for: sessionId) }
-
-    private var modules: [SessionModule] {
-        state.modules(for: sessionId)
-    }
+    private var modules: [SessionModule] { state.modules(for: sessionId) }
 
     private var piece: Piece? {
         guard let session else { return nil }
@@ -23,7 +20,11 @@ struct SessionSummaryView: View {
         guard let session, let d = session.durationSeconds else { return "—" }
         let m = d / 60
         if m < 1 { return "\(d)s" }
-        return "\(m) min"
+        return "\(m)m"
+    }
+
+    private var attemptsCount: Int {
+        state.attemptsInSession(sessionId).count
     }
 
     private var dateString: String {
@@ -36,26 +37,39 @@ struct SessionSummaryView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    header
-                    if hasAudio {
-                        listenButton
+            ZStack {
+                Color.ppPaper.ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 22) {
+                        hero
+                        if hasAudio {
+                            listenButton
+                        }
+                        timelineCard
+                        HStack(alignment: .top, spacing: 18) {
+                            VStack(spacing: 10) {
+                                ForEach(modules) { module in
+                                    ModuleTimelineRow(module: module, state: state)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            VStack(spacing: 14) {
+                                highlightsBlock
+                                notesBlock
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
                     }
-                    timeline
-                    highlights
-                    notesSection
+                    .padding(EdgeInsets(top: 32, leading: 40, bottom: 48, trailing: 40))
                 }
-                .padding()
             }
             .sheet(isPresented: $showReview) {
                 SessionReviewView(state: state, sessionId: sessionId)
             }
-            .navigationTitle("Session complete")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
+                    PPButton("Done", style: .primary, size: .sm) {
                         saveNote()
                         state.activeCover = nil
                     }
@@ -72,70 +86,128 @@ struct SessionSummaryView: View {
     }
 
     private var listenButton: some View {
-        Button {
+        PPButton(.accent, size: .lg) {
             showReview = true
         } label: {
-            Label("Listen to this session", systemImage: "play.circle.fill")
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-        }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.regular)
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let piece {
-                Text(piece.name).font(.title2.bold())
-            }
-            Text(dateString).foregroundStyle(.secondary)
-            Text("Duration · \(durationString)")
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private var timeline: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Timeline")
-                .font(.headline)
-            ForEach(modules) { module in
-                ModuleTimelineRow(module: module, state: state)
+            HStack(spacing: 8) {
+                Image(systemName: "play.circle.fill")
+                Text("Listen to this session")
             }
         }
     }
 
-    private var highlights: some View {
-        let highlights = computeHighlights()
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("Highlights")
-                .font(.headline)
-            if highlights.isEmpty {
-                Text("A quiet session — nothing major to call out.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(Array(highlights.enumerated()), id: \.offset) { _, line in
-                    Label(line, systemImage: "sparkle")
-                        .font(.subheadline)
+    private var hero: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 20) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Session complete").ppSectionLabel()
+                Text(piece?.name ?? "")
+                    .font(PPFont.hero)
+                    .foregroundStyle(Color.ppInk)
+                    .lineLimit(2)
+                Text(dateString)
+                    .font(PPFont.small)
+                    .foregroundStyle(Color.ppMuted)
+            }
+            Spacer()
+            HStack(spacing: 10) {
+                KPI("Duration", value: durationString, unit: nil)
+                KPI("Modules", value: "\(modules.count)", unit: nil)
+                KPI("Attempts", value: "\(attemptsCount)", unit: nil)
+            }
+            .fixedSize()
+        }
+    }
+
+    private var timelineCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Timeline").ppSectionLabel()
+                timelineStrip
+                HStack {
+                    if let first = modules.first {
+                        Text(formatHM(first.startedAt))
+                    } else {
+                        Text("—")
+                    }
+                    Spacer()
+                    if let last = modules.last,
+                       let ended = last.endedAt ?? session?.endedAt {
+                        Text(formatHM(ended))
+                    }
+                }
+                .font(PPFont.mono(11, weight: .regular))
+                .foregroundStyle(Color.ppMuted)
+            }
+        }
+    }
+
+    private var timelineStrip: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                let totalDuration: Double = modules.reduce(0.0) { acc, m in
+                    acc + (m.durationSeconds.map(Double.init) ?? 0)
+                }
+                ForEach(modules) { module in
+                    let dur = Double(module.durationSeconds ?? 0)
+                    let frac = totalDuration > 0 ? dur / totalDuration : 1.0 / Double(max(1, modules.count))
+                    ModuleBand(kind: module.kind, label: module.kind.shortLabel)
+                        .frame(width: geo.size.width * frac)
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.ppLine, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .frame(height: 36)
+    }
+
+    private func formatHM(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "h:mm a"
+        return f.string(from: date)
+    }
+
+    private var highlightsBlock: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Highlights").ppSectionLabel()
+                let highlights = computeHighlights()
+                if highlights.isEmpty {
+                    Text("A quiet session — nothing major to call out.")
+                        .font(PPFont.small)
+                        .foregroundStyle(Color.ppMuted)
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(Array(highlights.enumerated()), id: \.offset) { _, h in
+                            HighlightRow(icon: h.icon,
+                                         title: h.title,
+                                         subtitle: h.subtitle,
+                                         tint: h.tint,
+                                         tintWash: h.wash)
+                        }
+                    }
                 }
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
-    private var notesSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Notes")
-                .font(.headline)
-            TextField("How did this session go?", text: $noteDraft, axis: .vertical)
-                .lineLimit(4...10)
-                .padding(10)
-                .background(Color(.secondarySystemBackground))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+    private var notesBlock: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Notes").ppSectionLabel()
+                TextField("How did this session go?", text: $noteDraft, axis: .vertical)
+                    .font(PPFont.body)
+                    .lineLimit(4...10)
+                    .padding(10)
+                    .background(Color.ppPaper2)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: PPRadius.md, style: .continuous)
+                            .strokeBorder(Color.ppLine, lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: PPRadius.md, style: .continuous))
+            }
         }
     }
 
@@ -143,32 +215,49 @@ struct SessionSummaryView: View {
         state.updateSessionNote(sessionId: sessionId, note: noteDraft)
     }
 
-    private func computeHighlights() -> [String] {
+    // MARK: - Highlight computation
+
+    private struct Highlight {
+        let icon: String
+        let title: String
+        let subtitle: String
+        let tint: Color
+        let wash: Color
+    }
+
+    private func computeHighlights() -> [Highlight] {
         guard let session else { return [] }
         let atts = state.attemptsInSession(session.id)
-        var out: [String] = []
+        var out: [Highlight] = []
 
-        // Tempo bumps: for each segment, compare first attempt tempo in session
-        // to final segment.currentTempo.
         let grouped = Dictionary(grouping: atts, by: { $0.segmentId })
         for (segId, segAttempts) in grouped {
             guard let segment = state.segment(for: segId) else { continue }
             let startTempo = segAttempts.sorted { $0.startedAt < $1.startedAt }.first?.tempo
             if let startTempo, segment.currentTempo > startTempo {
-                out.append("Bumped \(segment.name) from \(startTempo) → \(segment.currentTempo) BPM")
+                out.append(Highlight(
+                    icon: "arrow.up.right",
+                    title: "Bumped \(segment.name)",
+                    subtitle: "\(startTempo) → \(segment.currentTempo) BPM",
+                    tint: .ppClean,
+                    wash: Color(ppHex: 0xE6F1EB)
+                ))
             }
         }
 
-        // Promoted to maintenance during this session (approximation: attempts
-        // in session reached target and segment is now maintenance).
         let promotedCount = grouped.keys.compactMap { state.segment(for: $0) }
             .filter { $0.status == .maintenance }
             .count
         if promotedCount > 0 {
-            out.append("\(promotedCount) segment(s) in maintenance")
+            out.append(Highlight(
+                icon: "checkmark.seal.fill",
+                title: "\(promotedCount) section(s) in maintenance",
+                subtitle: "Target tempo locked in",
+                tint: .ppClean,
+                wash: Color(ppHex: 0xE6F1EB)
+            ))
         }
 
-        // Segments created during a segmentation module.
         let segMods = modules.filter { $0.kind == .segmentation }
         let createdCount = state.segments.filter { seg in
             segMods.contains { module in
@@ -177,27 +266,40 @@ struct SessionSummaryView: View {
             }
         }.count
         if createdCount > 0 {
-            out.append("Created \(createdCount) new segment(s)")
+            out.append(Highlight(
+                icon: "plus.rectangle.on.rectangle",
+                title: "Created \(createdCount) section(s)",
+                subtitle: "New regions to drill",
+                tint: .ppSeg,
+                wash: .ppSegWash
+            ))
         }
 
-        // Run-through results.
         for m in modules where m.kind == .runThrough {
             if let r = m.runThroughResult {
-                let label: String = {
-                    switch r {
-                    case .solid: return "Solid"
-                    case .mixed: return "Mixed"
-                    case .roughOverall: return "Rough"
-                    default: return "—"
-                    }
-                }()
-                out.append("Run-through: \(label)")
+                let label: String
+                let tint: Color
+                switch r {
+                case .solid: label = "Solid"; tint = .ppClean
+                case .mixed: label = "Mixed"; tint = .ppMixed
+                case .roughOverall: label = "Rough"; tint = .ppRough
+                default: label = "—"; tint = .ppMuted
+                }
+                out.append(Highlight(
+                    icon: "forward.end.alt",
+                    title: "Run-through · \(label)",
+                    subtitle: "Whole-piece play",
+                    tint: tint,
+                    wash: .ppRunWash
+                ))
             }
         }
 
         return out
     }
 }
+
+// MARK: - Module timeline row (restyled)
 
 struct ModuleTimelineRow: View {
     let module: SessionModule
@@ -223,31 +325,35 @@ struct ModuleTimelineRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            VStack {
-                Text(timeString)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            .frame(width: 70, alignment: .leading)
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(module.kind.ppColor)
+                .frame(width: 4)
+                .frame(maxHeight: .infinity)
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Image(systemName: module.kind.systemImage)
-                        .foregroundStyle(Color.accentColor)
                     Text(module.kind.label)
-                        .font(.subheadline.weight(.semibold))
+                        .font(PPFont.bodyStrong)
+                        .foregroundStyle(Color.ppInk)
                     Spacer()
+                    Text(timeString)
+                        .font(PPFont.mono(11.5))
+                        .foregroundStyle(Color.ppMuted)
+                    Text("·").foregroundStyle(Color.ppLineStrong)
                     Text(durationString)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .font(PPFont.mono(11.5, weight: .medium))
+                        .foregroundStyle(Color.ppMuted)
                 }
                 details
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding(14)
+        .background(Color.ppPaper)
+        .overlay(
+            RoundedRectangle(cornerRadius: PPRadius.md, style: .continuous)
+                .strokeBorder(Color.ppLine, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: PPRadius.md, style: .continuous))
     }
 
     @ViewBuilder
@@ -255,29 +361,35 @@ struct ModuleTimelineRow: View {
         switch module.kind {
         case .guidedPractice:
             if attempts.isEmpty {
-                Text("(No attempts)").font(.caption).foregroundStyle(.secondary)
+                Text("(No attempts)")
+                    .font(PPFont.small)
+                    .foregroundStyle(Color.ppMuted)
             } else {
                 let grouped = Dictionary(grouping: attempts, by: { $0.segmentId })
-                ForEach(Array(grouped.keys), id: \.self) { segId in
-                    if let segment = state.segment(for: segId), let a = grouped[segId]?.last {
-                        Text("• \(segment.name): \(attemptSummary(a)) at \(a.tempo) BPM")
-                            .font(.caption)
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(grouped.keys), id: \.self) { segId in
+                        if let segment = state.segment(for: segId), let a = grouped[segId]?.last {
+                            Text("• \(segment.name): \(attemptSummary(a)) at \(a.tempo) BPM")
+                                .font(PPFont.small)
+                                .foregroundStyle(Color.ppInk2)
+                        }
                     }
                 }
             }
         case .freePractice:
             if attempts.isEmpty {
                 Text("No structured activity")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(PPFont.small)
+                    .foregroundStyle(Color.ppMuted)
             } else {
                 Text("\(attempts.count) ad-hoc attempt(s)")
-                    .font(.caption)
+                    .font(PPFont.small)
+                    .foregroundStyle(Color.ppInk2)
             }
         case .segmentation:
             Text("Segmentation work")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(PPFont.small)
+                .foregroundStyle(Color.ppMuted)
         case .runThrough:
             if let r = module.runThroughResult {
                 let label: String = {
@@ -289,11 +401,12 @@ struct ModuleTimelineRow: View {
                     }
                 }()
                 Text("Result: \(label)")
-                    .font(.caption)
+                    .font(PPFont.small)
+                    .foregroundStyle(Color.ppInk2)
             } else {
                 Text("No result recorded")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(PPFont.small)
+                    .foregroundStyle(Color.ppMuted)
             }
         }
     }

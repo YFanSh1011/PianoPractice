@@ -30,7 +30,7 @@ enum ModuleKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .guidedPractice: return "target"
         case .freePractice: return "music.note"
-        case .segmentation: return "rectangle.dashed.badge.plus"
+        case .segmentation: return "rectangle.dashed"
         case .runThrough: return "forward.end.alt"
         }
     }

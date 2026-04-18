@@ -152,7 +152,7 @@ struct PieceDetailView: View {
     private var segmentationBanner: some View {
         HStack(spacing: 12) {
             Image(systemName: state.activeExtensionSegmentId == nil
-                  ? "rectangle.dashed.badge.plus"
+                  ? "rectangle.dashed"
                   : "plus.rectangle.on.rectangle")
             VStack(alignment: .leading, spacing: 2) {
                 Text(state.activeExtensionSegmentId == nil
@@ -291,7 +291,7 @@ struct PieceDetailView: View {
                 toggleSegmentationMode()
             } label: {
                 Label(state.segmentationModeActive ? "Done" : "Create segments",
-                      systemImage: state.segmentationModeActive ? "checkmark" : "rectangle.dashed.badge.plus")
+                      systemImage: state.segmentationModeActive ? "checkmark" : "rectangle.dashed")
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
             }

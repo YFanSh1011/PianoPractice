@@ -182,6 +182,7 @@ final class PDFReaderContainerView: UIView {
                       let page = document.page(at: bounds.pageIndex) else { continue }
                 let annot = makeAnnotation(for: segment, bounds: bounds.rect,
                                            isSelected: segment.id == currentSelectedId)
+                annot.contents = segment.name
                 page.addAnnotation(annot)
                 newAnnots.append(annot)
             }
@@ -194,10 +195,15 @@ final class PDFReaderContainerView: UIView {
                                 isSelected: Bool) -> PDFAnnotation {
         let annotation = PDFAnnotation(bounds: bounds, forType: .square, withProperties: nil)
         let color = statusColor(for: segment.status)
-        annotation.color = color.withAlphaComponent(isSelected ? 1.0 : 0.85)
-        annotation.interiorColor = color.withAlphaComponent(isSelected ? 0.35 : 0.2)
+        // In drawing mode we want existing segments to stand out clearly so
+        // the user can see where they'd overlap; bump their opacity.
+        let baseFill: CGFloat = drawingEnabled ? 0.28 : 0.2
+        let selectedFill: CGFloat = 0.4
+        let baseStroke: CGFloat = drawingEnabled ? 0.95 : 0.85
+        annotation.color = color.withAlphaComponent(isSelected ? 1.0 : baseStroke)
+        annotation.interiorColor = color.withAlphaComponent(isSelected ? selectedFill : baseFill)
         let border = PDFBorder()
-        border.lineWidth = isSelected ? 3 : 2
+        border.lineWidth = isSelected ? 3 : (drawingEnabled ? 2.5 : 2)
         border.style = .solid
         annotation.border = border
         // Stash the segment id so we can recover it from hit-tests.

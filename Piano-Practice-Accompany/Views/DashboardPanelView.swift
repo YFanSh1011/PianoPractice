@@ -19,12 +19,21 @@ struct DashboardPanelView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if sortedSegments.isEmpty {
-                emptyState
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                PieceInfoCard(piece: piece, state: state)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 12)
+                if sortedSegments.isEmpty {
+                    emptyState
+                        .padding(.top, 32)
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Sections")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 4)
                         segmentList
                         if let selected = selectedSegment {
                             Divider().padding(.vertical, 8)
@@ -223,5 +232,74 @@ struct SegmentStatsView: View {
         Text(text.uppercased())
             .font(.caption2.weight(.semibold))
             .foregroundStyle(.secondary)
+    }
+}
+
+/// Small card shown above the section list summarising the piece itself.
+struct PieceInfoCard: View {
+    let piece: Piece
+    let state: AppState
+
+    private var topLevelSegments: [Segment] {
+        let all = state.segments(for: piece.id)
+        let children = Set(all.compactMap { $0.kind == .merged ? $0.childSegmentIds : nil }.flatMap { $0 })
+        return all.filter { !children.contains($0.id) }
+    }
+
+    private var segmentCount: Int { topLevelSegments.count }
+
+    private var totalBarCount: Int? {
+        let ends = state.segments(for: piece.id).compactMap { $0.barEnd }.filter { $0 > 0 }
+        return ends.max()
+    }
+
+    private var beatsPerMeasure: Int { piece.beatsPerMeasure ?? 4 }
+
+    private var targetTempoText: String {
+        if let t = piece.targetTempo { return "\(t) BPM" }
+        if let d = piece.detectedTempo { return "\(d) BPM (detected)" }
+        return "—"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(piece.name)
+                    .font(.title3.bold())
+                    .lineLimit(2)
+                if let composer = piece.composer, !composer.isEmpty {
+                    Text(composer)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                infoRow(label: "Target tempo", value: targetTempoText)
+                infoRow(label: "Beats/measure", value: "\(beatsPerMeasure)")
+                infoRow(label: "Sections", value: "\(segmentCount)")
+                if let total = totalBarCount {
+                    infoRow(label: "Bar count (from sections)", value: "~\(total)")
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func infoRow(label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(value)
+                .font(.caption.monospacedDigit().weight(.medium))
+        }
     }
 }

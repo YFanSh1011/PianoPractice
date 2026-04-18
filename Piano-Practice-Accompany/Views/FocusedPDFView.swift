@@ -2,7 +2,10 @@ import SwiftUI
 import PDFKit
 import UIKit
 
-/// PDF rendering focused on a single segment's bounds. Used during drills.
+/// PDF rendering focused on a single segment's bounds. Used during drills
+/// and in the Piece surface's Browse gallery. The highlight is drawn as a
+/// PDFAnnotationSquare attached to the page, so PDFKit handles all
+/// scroll/zoom/rotation — no custom coordinate tracking.
 struct FocusedPDFView: UIViewRepresentable {
     let pdfFilename: String
     let pageIndex: Int
@@ -19,10 +22,10 @@ struct FocusedPDFView: UIViewRepresentable {
 
 final class FocusedPDFContainer: UIView {
     private let pdfView = PDFView()
-    private let overlay = SingleRectOverlay()
     private var currentFilename: String?
     private var currentPageIndex: Int?
     private var currentRect: CGRect?
+    private var highlightAnnotation: PDFAnnotation?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -50,30 +53,6 @@ final class FocusedPDFContainer: UIView {
             pdfView.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
 
-        overlay.translatesAutoresizingMaskIntoConstraints = false
-        overlay.isUserInteractionEnabled = false
-        overlay.backgroundColor = .clear
-        addSubview(overlay)
-        NSLayoutConstraint.activate([
-            overlay.leadingAnchor.constraint(equalTo: leadingAnchor),
-            overlay.trailingAnchor.constraint(equalTo: trailingAnchor),
-            overlay.topAnchor.constraint(equalTo: topAnchor),
-            overlay.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
-
-        NotificationCenter.default.addObserver(self,
-                                               selector: #selector(syncOverlay),
-                                               name: .PDFViewScaleChanged,
-                                               object: pdfView)
-        NotificationCenter.default.addObserver(self,
-                                               selector: #selector(syncOverlay),
-                                               name: .PDFViewPageChanged,
-                                               object: pdfView)
-
-        pdfView.subviews.forEach { v in
-            (v as? UIScrollView)?.delegate = self
-        }
-
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(resetZoom))
         doubleTap.numberOfTapsRequired = 2
         addGestureRecognizer(doubleTap)
@@ -86,10 +65,12 @@ final class FocusedPDFContainer: UIView {
             let url = PDFFileManager.shared.url(for: filename)
             pdfView.document = PDFDocument(url: url)
             currentFilename = filename
+            highlightAnnotation = nil
         }
         if needsRefocus {
             currentPageIndex = pageIndex
             currentRect = focusRect
+            refreshHighlight()
             DispatchQueue.main.async { [weak self] in
                 self?.focus()
             }
@@ -106,66 +87,42 @@ final class FocusedPDFContainer: UIView {
               idx >= 0, idx < doc.pageCount,
               let page = doc.page(at: idx),
               let rect = currentRect else { return }
-        // Fit the page at its natural scale (PDFView.autoScales handles that)
-        // and just scroll so the segment is centered. Don't set an explicit
-        // zoom — auto-zoom felt too aggressive. User can pinch to zoom in.
         pdfView.go(to: page)
         let dest = PDFDestination(page: page, at: CGPoint(x: rect.midX, y: rect.midY))
         pdfView.go(to: dest)
-        syncOverlay()
     }
 
-    @objc private func syncOverlay() {
+    private func refreshHighlight() {
+        // Remove any prior annotation.
+        if let old = highlightAnnotation {
+            old.page?.removeAnnotation(old)
+            highlightAnnotation = nil
+        }
         guard let doc = pdfView.document,
               let idx = currentPageIndex,
               idx >= 0, idx < doc.pageCount,
               let page = doc.page(at: idx),
-              let rect = currentRect else {
-            overlay.targetRect = nil
-            overlay.setNeedsDisplay()
-            return
-        }
-        let tl = pdfView.convert(CGPoint(x: rect.minX, y: rect.maxY), from: page)
-        let br = pdfView.convert(CGPoint(x: rect.maxX, y: rect.minY), from: page)
-        let viewRect = CGRect(
-            x: min(tl.x, br.x),
-            y: min(tl.y, br.y),
-            width: abs(br.x - tl.x),
-            height: abs(br.y - tl.y)
-        )
-        overlay.targetRect = viewRect
-        overlay.setNeedsDisplay()
+              let rect = currentRect else { return }
+        let annotation = PDFAnnotation(bounds: rect, forType: .square, withProperties: nil)
+        annotation.color = UIColor.systemBlue.withAlphaComponent(0.9)
+        annotation.interiorColor = UIColor.systemBlue.withAlphaComponent(0.2)
+        let border = PDFBorder()
+        border.lineWidth = 2
+        border.style = .solid
+        annotation.border = border
+        page.addAnnotation(annotation)
+        highlightAnnotation = annotation
     }
 
     private var lastFocusSize: CGSize = .zero
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // Only refocus when the container's size actually changed, to avoid
-        // a feedback loop with PDFView's own internal layout passes.
         if bounds.size != lastFocusSize {
             lastFocusSize = bounds.size
             DispatchQueue.main.async { [weak self] in
                 self?.focus()
             }
         }
-    }
-}
-
-extension FocusedPDFContainer: UIScrollViewDelegate {
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { syncOverlay() }
-    func scrollViewDidZoom(_ scrollView: UIScrollView) { syncOverlay() }
-}
-
-final class SingleRectOverlay: UIView {
-    var targetRect: CGRect?
-
-    override func draw(_ rect: CGRect) {
-        guard let ctx = UIGraphicsGetCurrentContext(), let target = targetRect else { return }
-        ctx.setFillColor(UIColor.systemBlue.withAlphaComponent(0.15).cgColor)
-        ctx.setStrokeColor(UIColor.systemBlue.withAlphaComponent(0.8).cgColor)
-        ctx.setLineWidth(2)
-        ctx.fill(target)
-        ctx.stroke(target)
     }
 }

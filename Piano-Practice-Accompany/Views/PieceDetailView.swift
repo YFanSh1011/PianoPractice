@@ -8,6 +8,7 @@ struct PieceDetailView: View {
     @State private var selectedSegmentId: UUID?
     @State private var editSheetSegmentId: UUID?
     @State private var isAddingSegments: Bool = false
+    @State private var galleryRegionIndex: Int = 0
     @State private var showStartSession = false
     @State private var showSessionControls = false
     @State private var showSegmentationReturnPrompt = false
@@ -282,24 +283,77 @@ struct PieceDetailView: View {
 
     @ViewBuilder
     private func galleryContent(piece: Piece) -> some View {
-        if let seg = currentGallerySegment,
-           let bounds = seg.bounds.first {
-            FocusedPDFView(
-                pdfFilename: piece.pdfFilename,
-                pageIndex: bounds.pageIndex,
-                focusRect: bounds.rect
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.secondarySystemBackground))
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 30)
-                    .onEnded { value in
-                        if value.translation.width < -60 { advance(by: 1) }
-                        else if value.translation.width > 60 { advance(by: -1) }
-                    }
-            )
+        if let seg = currentGallerySegment, !seg.bounds.isEmpty {
+            let regionCount = seg.bounds.count
+            let regionIdx = min(max(0, galleryRegionIndex), regionCount - 1)
+            let bounds = seg.bounds[regionIdx]
+            ZStack(alignment: .bottom) {
+                FocusedPDFView(
+                    pdfFilename: piece.pdfFilename,
+                    pageIndex: bounds.pageIndex,
+                    focusRect: bounds.rect
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(.secondarySystemBackground))
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 30)
+                        .onEnded { value in
+                            // Drag inside a multi-region segment: horizontal
+                            // swipe navigates regions first, falling through
+                            // to segments only at the extremes.
+                            if value.translation.width < -60 {
+                                if regionIdx < regionCount - 1 {
+                                    galleryRegionIndex = regionIdx + 1
+                                } else {
+                                    advance(by: 1)
+                                }
+                            } else if value.translation.width > 60 {
+                                if regionIdx > 0 {
+                                    galleryRegionIndex = regionIdx - 1
+                                } else {
+                                    advance(by: -1)
+                                }
+                            }
+                        }
+                )
+                if regionCount > 1 {
+                    regionSwitcher(seg: seg,
+                                   regionIdx: regionIdx,
+                                   regionCount: regionCount)
+                        .padding(10)
+                }
+            }
         } else {
             Spacer()
+        }
+    }
+
+    private func regionSwitcher(seg: Segment, regionIdx: Int, regionCount: Int) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                galleryRegionIndex = max(0, regionIdx - 1)
+            } label: {
+                Image(systemName: "chevron.left.circle.fill")
+                    .font(.title3)
+            }
+            .buttonStyle(.plain)
+            .disabled(regionIdx == 0)
+
+            Text("Region \(regionIdx + 1) of \(regionCount) · page \(seg.bounds[regionIdx].pageIndex + 1)")
+                .font(.caption.monospacedDigit())
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(.ultraThinMaterial)
+                .clipShape(Capsule())
+
+            Button {
+                galleryRegionIndex = min(regionCount - 1, regionIdx + 1)
+            } label: {
+                Image(systemName: "chevron.right.circle.fill")
+                    .font(.title3)
+            }
+            .buttonStyle(.plain)
+            .disabled(regionIdx == regionCount - 1)
         }
     }
 
@@ -333,6 +387,7 @@ struct PieceDetailView: View {
         guard count > 0 else { return }
         let newIndex = max(0, min(count - 1, galleryIndex + delta))
         selectedSegmentId = sortedTopLevelSegments[newIndex].id
+        galleryRegionIndex = 0
     }
 
     // MARK: - Right pane

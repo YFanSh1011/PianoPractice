@@ -8,7 +8,6 @@ struct PieceDetailView: View {
     @State private var selectedSegmentId: UUID?
     @State private var editSheetSegmentId: UUID?
     @State private var isAddingSegments: Bool = false
-    @State private var galleryRegionIndex: Int = 0
     @State private var showStartSession = false
     @State private var showSessionControls = false
     @State private var showSegmentationReturnPrompt = false
@@ -18,9 +17,10 @@ struct PieceDetailView: View {
 
     private var piece: Piece? { state.piece(for: pieceId) }
     private var segments: [Segment] { state.segments(for: pieceId) }
+
+    /// Top-level segments for display in lists — merged parents keep their
+    /// children from appearing as separate rows.
     private var sortedTopLevelSegments: [Segment] {
-        // For the gallery, include merged segments but exclude their children
-        // to avoid duplicates.
         let children = state.childrenOfMergedSegments(pieceId: pieceId)
         let filtered = segments.filter { !children.contains($0.id) }
         return GeometricSort.sort(filtered, all: segments)
@@ -32,9 +32,12 @@ struct PieceDetailView: View {
         state.currentSession?.pieceId == pieceId
     }
 
-    /// In Piece surface, drawing is enabled only while the add sub-mode is
-    /// active. Dashboard and Session have drawing off.
     private var drawingEnabled: Bool { surface == .piece && isAddingSegments }
+
+    private var selectedSegment: Segment? {
+        guard let id = selectedSegmentId else { return nil }
+        return state.segment(for: id)
+    }
 
     var body: some View {
         Group {
@@ -52,73 +55,22 @@ struct PieceDetailView: View {
             }
         }
         .navigationBarBackButtonHidden(true)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    if surface == .piece { exitPieceMode() }
-                    state.selectedPieceId = nil
-                } label: {
-                    Label("Library", systemImage: "chevron.backward")
-                }
-            }
-            ToolbarItem(placement: .principal) {
-                Text(piece?.name ?? "")
-                    .font(.headline)
-                    .lineLimit(1)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                pieceToggleButton
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                if sessionActiveForThisPiece {
-                    HStack(spacing: 8) {
-                        RecordingIndicator(state: state)
-                        SessionIndicatorView(state: state) {
-                            showSessionControls = true
-                        }
-                    }
-                } else if surface != .piece {
-                    Button {
-                        showStartSession = true
-                    } label: {
-                        Label("Start session", systemImage: "play.fill")
-                    }
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { showMetaEditor = true } label: {
-                        Label("Edit piece info", systemImage: "pencil")
-                    }
-                    Button(role: .destructive) { showDeleteConfirm = true } label: {
-                        Label("Delete piece", systemImage: "trash")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-            }
-        }
+        .toolbar { toolbarContent }
         .sheet(isPresented: $showStartSession) {
             if let piece {
                 StartSessionSheet(state: state, piece: piece)
             }
         }
         .sheet(isPresented: $showSessionControls) {
-            SessionControlsPanel(state: state) {
-                showSessionControls = false
-            }
+            SessionControlsPanel(state: state) { showSessionControls = false }
         }
         .sheet(isPresented: $showSegmentationReturnPrompt) {
-            SegmentationReturnPrompt(state: state) {
-                showSegmentationReturnPrompt = false
-            }
-            .presentationDetents([.medium])
+            SegmentationReturnPrompt(state: state) { showSegmentationReturnPrompt = false }
+                .presentationDetents([.medium])
         }
         .sheet(item: Binding(get: {
             editSheetSegmentId.flatMap { id in state.segment(for: id) }
-        }, set: { seg in
-            editSheetSegmentId = seg?.id
-        })) { segment in
+        }, set: { seg in editSheetSegmentId = seg?.id })) { segment in
             SegmentDetailSheet(state: state, segmentId: segment.id)
         }
         .sheet(isPresented: $showMetaEditor) {
@@ -129,15 +81,15 @@ struct PieceDetailView: View {
         .alert("Recording stopped",
                isPresented: Binding(
                 get: { state.pendingAudioAutoStopReason != nil },
-                set: { newValue in if !newValue { state.pendingAudioAutoStopReason = nil } }
+                set: { if !$0 { state.pendingAudioAutoStopReason = nil } }
                )) {
-            Button("OK", role: .cancel) {
-                state.pendingAudioAutoStopReason = nil
-            }
+            Button("OK", role: .cancel) { state.pendingAudioAutoStopReason = nil }
         } message: {
             Text(autoStopMessage(for: state.pendingAudioAutoStopReason))
         }
-        .confirmationDialog("Delete this piece?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+        .confirmationDialog("Delete this piece?",
+                            isPresented: $showDeleteConfirm,
+                            titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
                 let id = pieceId
                 state.selectedPieceId = nil
@@ -150,13 +102,80 @@ struct PieceDetailView: View {
         }
     }
 
+    // MARK: - Toolbar
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button {
+                if surface == .piece { exitPieceMode() }
+                state.selectedPieceId = nil
+            } label: {
+                Label("Library", systemImage: "chevron.backward")
+            }
+        }
+        ToolbarItem(placement: .principal) {
+            Text(piece?.name ?? "")
+                .font(.headline)
+                .lineLimit(1)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            addSegmentToolbarButton
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            pieceToggleButton
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            if sessionActiveForThisPiece {
+                HStack(spacing: 8) {
+                    RecordingIndicator(state: state)
+                    SessionIndicatorView(state: state) { showSessionControls = true }
+                }
+            } else if surface != .piece {
+                Button {
+                    showStartSession = true
+                } label: {
+                    Label("Start session", systemImage: "play.fill")
+                }
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Button { showMetaEditor = true } label: {
+                    Label("Edit piece info", systemImage: "pencil")
+                }
+                Button(role: .destructive) { showDeleteConfirm = true } label: {
+                    Label("Delete piece", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+        }
+    }
+
+    /// The new prominent "+ Add segment" toolbar button, visible on
+    /// Dashboard and Piece/Browse. Hidden in Add sub-mode (user is already
+    /// drawing) — the banner's Done button exits that sub-mode.
+    @ViewBuilder
+    private var addSegmentToolbarButton: some View {
+        if !(surface == .piece && isAddingSegments) {
+            Button {
+                enterAddSegmentMode()
+            } label: {
+                Label("Add segment", systemImage: "plus")
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        }
+    }
+
     @ViewBuilder
     private var pieceToggleButton: some View {
         if surface == .piece {
             Button { exitPieceMode() } label: {
                 Label("Done", systemImage: "checkmark")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.bordered)
             .controlSize(.small)
         } else {
             Button { enterPieceMode() } label: {
@@ -190,22 +209,26 @@ struct PieceDetailView: View {
         .background(Color(.secondarySystemBackground))
     }
 
+    /// Piece mode's left pane: the full PDF with all sections highlighted.
+    /// Tap a rectangle to select it (driving the right-pane config).
+    /// When Add sub-mode is on, drawing is enabled and the banner overlays.
     @ViewBuilder
     private func pieceLeftPane(piece: Piece) -> some View {
         ZStack(alignment: .top) {
+            PDFReaderView(
+                pdfFilename: piece.pdfFilename,
+                segments: segments,
+                selectedSegmentId: selectedSegmentId,
+                drawingEnabled: isAddingSegments,
+                extendingSegmentId: state.activeExtensionSegmentId,
+                onTapSegment: { id in selectedSegmentId = id },
+                onRectangleDrawn: { pageIndex, rect in
+                    handleDrawnRectangle(pageIndex: pageIndex, rect: rect, piece: piece)
+                }
+            )
+            .background(Color(.secondarySystemBackground))
+
             if isAddingSegments {
-                PDFReaderView(
-                    pdfFilename: piece.pdfFilename,
-                    segments: segments,
-                    selectedSegmentId: selectedSegmentId,
-                    drawingEnabled: true,
-                    extendingSegmentId: state.activeExtensionSegmentId,
-                    onTapSegment: { id in selectedSegmentId = id },
-                    onRectangleDrawn: { pageIndex, rect in
-                        handleDrawnRectangle(pageIndex: pageIndex, rect: rect, piece: piece)
-                    }
-                )
-                .background(Color(.secondarySystemBackground))
                 VStack(spacing: 10) {
                     addBanner
                     if let action = state.lastDrawnAction {
@@ -213,243 +236,26 @@ struct PieceDetailView: View {
                     }
                 }
                 .padding(12)
-            } else {
-                segmentGallery(piece: piece)
             }
         }
-    }
-
-    // MARK: - Gallery
-
-    @ViewBuilder
-    private func segmentGallery(piece: Piece) -> some View {
-        if sortedTopLevelSegments.isEmpty {
-            VStack(spacing: 16) {
-                Spacer()
-                Image(systemName: "rectangle.dashed")
-                    .font(.system(size: 48))
-                    .foregroundStyle(.tertiary)
-                Text("No segments yet")
-                    .font(.headline)
-                Text("Tap “Add segment” to draw your first region on the score.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 30)
-                Button {
-                    isAddingSegments = true
-                } label: {
-                    Label("Add segment", systemImage: "plus")
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 10)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                Spacer()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            VStack(spacing: 0) {
-                galleryHeader(piece: piece)
-                galleryContent(piece: piece)
-                galleryDots
-            }
-        }
-    }
-
-    private func galleryHeader(piece: Piece) -> some View {
-        HStack(spacing: 12) {
-            Button {
-                advance(by: -1)
-            } label: {
-                Image(systemName: "chevron.left.circle.fill")
-                    .font(.title2)
-            }
-            .buttonStyle(.plain)
-            .disabled(galleryIndex <= 0)
-
-            VStack(spacing: 2) {
-                if let seg = currentGallerySegment {
-                    Text(seg.name)
-                        .font(.headline)
-                        .lineLimit(1)
-                    Text("\(galleryIndex + 1) of \(sortedTopLevelSegments.count)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity)
-
-            Button {
-                advance(by: 1)
-            } label: {
-                Image(systemName: "chevron.right.circle.fill")
-                    .font(.title2)
-            }
-            .buttonStyle(.plain)
-            .disabled(galleryIndex >= sortedTopLevelSegments.count - 1)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
-        .overlay(Divider(), alignment: .bottom)
-    }
-
-    @ViewBuilder
-    private func galleryContent(piece: Piece) -> some View {
-        if let seg = currentGallerySegment, !seg.bounds.isEmpty {
-            let regionCount = seg.bounds.count
-            let regionIdx = min(max(0, galleryRegionIndex), regionCount - 1)
-            let bounds = seg.bounds[regionIdx]
-            ZStack(alignment: .bottom) {
-                FocusedPDFView(
-                    pdfFilename: piece.pdfFilename,
-                    pageIndex: bounds.pageIndex,
-                    focusRect: bounds.rect
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(.secondarySystemBackground))
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 30)
-                        .onEnded { value in
-                            // Drag inside a multi-region segment: horizontal
-                            // swipe navigates regions first, falling through
-                            // to segments only at the extremes.
-                            if value.translation.width < -60 {
-                                if regionIdx < regionCount - 1 {
-                                    galleryRegionIndex = regionIdx + 1
-                                } else {
-                                    advance(by: 1)
-                                }
-                            } else if value.translation.width > 60 {
-                                if regionIdx > 0 {
-                                    galleryRegionIndex = regionIdx - 1
-                                } else {
-                                    advance(by: -1)
-                                }
-                            }
-                        }
-                )
-                if regionCount > 1 {
-                    regionSwitcher(seg: seg,
-                                   regionIdx: regionIdx,
-                                   regionCount: regionCount)
-                        .padding(10)
-                }
-            }
-        } else {
-            Spacer()
-        }
-    }
-
-    private func regionSwitcher(seg: Segment, regionIdx: Int, regionCount: Int) -> some View {
-        HStack(spacing: 8) {
-            Button {
-                galleryRegionIndex = max(0, regionIdx - 1)
-            } label: {
-                Image(systemName: "chevron.left.circle.fill")
-                    .font(.title3)
-            }
-            .buttonStyle(.plain)
-            .disabled(regionIdx == 0)
-
-            Text("Region \(regionIdx + 1) of \(regionCount) · page \(seg.bounds[regionIdx].pageIndex + 1)")
-                .font(.caption.monospacedDigit())
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(.ultraThinMaterial)
-                .clipShape(Capsule())
-
-            Button {
-                galleryRegionIndex = min(regionCount - 1, regionIdx + 1)
-            } label: {
-                Image(systemName: "chevron.right.circle.fill")
-                    .font(.title3)
-            }
-            .buttonStyle(.plain)
-            .disabled(regionIdx == regionCount - 1)
-        }
-    }
-
-    private var galleryDots: some View {
-        HStack(spacing: 6) {
-            ForEach(Array(sortedTopLevelSegments.enumerated()), id: \.element.id) { index, _ in
-                let isSelected = index == galleryIndex
-                Circle()
-                    .fill(isSelected ? Color.accentColor : Color(.tertiaryLabel))
-                    .frame(width: 7, height: 7)
-            }
-        }
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity)
-        .background(.ultraThinMaterial)
-    }
-
-    private var galleryIndex: Int {
-        sortedTopLevelSegments.firstIndex { $0.id == selectedSegmentId } ?? 0
-    }
-
-    private var currentGallerySegment: Segment? {
-        if sortedTopLevelSegments.indices.contains(galleryIndex) {
-            return sortedTopLevelSegments[galleryIndex]
-        }
-        return sortedTopLevelSegments.first
-    }
-
-    private func advance(by delta: Int) {
-        let count = sortedTopLevelSegments.count
-        guard count > 0 else { return }
-        let newIndex = max(0, min(count - 1, galleryIndex + delta))
-        selectedSegmentId = sortedTopLevelSegments[newIndex].id
-        galleryRegionIndex = 0
     }
 
     // MARK: - Right pane
 
     @ViewBuilder
     private func rightPane(piece: Piece) -> some View {
-        VStack(spacing: 0) {
-            if shouldShowTempoBanner(piece: piece) {
-                tempoBanner(piece: piece)
-            }
-            switch surface {
-            case .dashboard, .session:
-                dashboardRightPane(piece: piece)
-            case .piece:
-                pieceRightPane(piece: piece)
-            }
+        switch surface {
+        case .dashboard, .session:
+            dashboardRightPane(piece: piece)
+        case .piece:
+            pieceRightPane(piece: piece)
         }
     }
 
     private func dashboardRightPane(piece: Piece) -> some View {
         Group {
             if segments.isEmpty {
-                VStack(spacing: 10) {
-                    Spacer()
-                    Image(systemName: "rectangle.dashed")
-                        .font(.system(size: 36))
-                        .foregroundStyle(.tertiary)
-                    Text("No segments yet")
-                        .font(.headline)
-                    Text("Add segments to begin tracking progress.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 20)
-                    Button {
-                        enterPieceMode()
-                    } label: {
-                        Label("Add segments", systemImage: "plus")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.regular)
-                    .padding(.horizontal, 24)
-                    .padding(.top, 8)
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                emptyDashboardState
             } else {
                 DashboardPanelView(
                     state: state,
@@ -462,66 +268,135 @@ struct PieceDetailView: View {
         }
     }
 
-    @ViewBuilder
-    private func pieceRightPane(piece: Piece) -> some View {
-        VStack(spacing: 0) {
-            pieceModeHeader
-            Divider()
-            if isAddingSegments {
-                addingHelpPane
-            } else if let seg = currentGallerySegment {
-                SegmentConfigView(
-                    state: state,
-                    segmentId: seg.id,
-                    onAddRegion: {
-                        isAddingSegments = true
-                    },
-                    onDeleted: {
-                        // Pick the nearest neighbor, or nothing if empty.
-                        if sortedTopLevelSegments.indices.contains(galleryIndex) {
-                            selectedSegmentId = sortedTopLevelSegments[galleryIndex].id
-                        } else if let last = sortedTopLevelSegments.last {
-                            selectedSegmentId = last.id
-                        } else {
-                            selectedSegmentId = nil
-                        }
+    private var emptyDashboardState: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                PieceConfigView(state: state, pieceId: pieceId)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 12)
+                VStack(spacing: 10) {
+                    Image(systemName: "rectangle.dashed")
+                        .font(.system(size: 36))
+                        .foregroundStyle(.tertiary)
+                    Text("No segments yet")
+                        .font(.headline)
+                    Text("Add segments to begin tracking progress.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 20)
+                    Button {
+                        enterAddSegmentMode()
+                    } label: {
+                        Label("Add segments", systemImage: "plus")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
                     }
-                )
-            } else {
-                Spacer()
-                Text("No segments yet").foregroundStyle(.secondary)
-                Spacer()
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.regular)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 8)
+                }
+                .padding(.vertical, 30)
             }
         }
     }
 
-    private var pieceModeHeader: some View {
-        HStack {
-            Text("Piece")
-                .font(.headline)
-            Spacer()
+    @ViewBuilder
+    private func pieceRightPane(piece: Piece) -> some View {
+        VStack(spacing: 0) {
             if isAddingSegments {
-                Button {
-                    exitAddingMode()
-                } label: {
-                    Label("Done adding", systemImage: "checkmark")
-                        .labelStyle(.titleAndIcon)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                addingHelpPane
             } else {
-                Button {
-                    isAddingSegments = true
-                } label: {
-                    Label("Add segment", systemImage: "plus")
-                        .labelStyle(.titleAndIcon)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                browseSectionsPane(piece: piece)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+    }
+
+    /// Piece/Browse right pane: a compact sections list at the top so the
+    /// user can always switch, with the selected section's full editable
+    /// config below. No segment selected → prompt + list only.
+    private func browseSectionsPane(piece: Piece) -> some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                sectionsListHeader
+                sectionsList
+                Divider()
+                if let seg = selectedSegment {
+                    SegmentConfigView(
+                        state: state,
+                        segmentId: seg.id,
+                        onAddRegion: {
+                            isAddingSegments = true
+                        },
+                        onDeleted: {
+                            // Select the nearest neighbour, or nil if empty.
+                            let remaining = sortedTopLevelSegments
+                            if let next = remaining.first {
+                                selectedSegmentId = next.id
+                            } else {
+                                selectedSegmentId = nil
+                            }
+                        }
+                    )
+                } else {
+                    VStack(spacing: 8) {
+                        Image(systemName: "hand.tap")
+                            .font(.title2)
+                            .foregroundStyle(.tertiary)
+                        Text("Select a section on the score,")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Text("or tap + to add one.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 40)
+                }
+            }
+        }
+    }
+
+    private var sectionsListHeader: some View {
+        HStack {
+            Text("Sections")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text("\(sortedTopLevelSegments.count)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
+    }
+
+    @ViewBuilder
+    private var sectionsList: some View {
+        if sortedTopLevelSegments.isEmpty {
+            Text("No sections yet.")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+        } else if let piece {
+            VStack(spacing: 4) {
+                ForEach(sortedTopLevelSegments) { segment in
+                    SegmentRowView(
+                        segment: segment,
+                        isChild: false,
+                        piece: piece,
+                        state: state,
+                        isSelected: segment.id == selectedSegmentId,
+                        onTap: { selectedSegmentId = segment.id }
+                    )
+                    .padding(.horizontal, 8)
+                }
+            }
+            .padding(.bottom, 8)
+        }
     }
 
     private var addingHelpPane: some View {
@@ -571,7 +446,7 @@ struct PieceDetailView: View {
         }
     }
 
-    // MARK: - Add-mode banner + toast (above the left pane)
+    // MARK: - Add-mode banner + toast
 
     private var addBanner: some View {
         HStack(spacing: 12) {
@@ -688,10 +563,9 @@ struct PieceDetailView: View {
         }
         state.browsingPieceId = pieceId
         state.segmentationModeActive = true
-        // If there are already segments, start in browse mode; empty piece
-        // starts directly in add mode.
+        // Don't auto-force add-mode — user entered Piece to browse. For
+        // empty pieces we still default to add (nothing to browse).
         isAddingSegments = sortedTopLevelSegments.isEmpty
-        // Seed the selection so the gallery has something to show.
         if selectedSegmentId == nil, let first = sortedTopLevelSegments.first {
             selectedSegmentId = first.id
         }
@@ -708,11 +582,18 @@ struct PieceDetailView: View {
         }
     }
 
+    /// Invoked by the toolbar "+ Add segment" button. Enters Piece mode if
+    /// we weren't there, then forces Add sub-mode on.
+    private func enterAddSegmentMode() {
+        if surface != .piece {
+            enterPieceMode()
+        }
+        isAddingSegments = true
+    }
+
     private func exitAddingMode() {
         isAddingSegments = false
         state.activeExtensionSegmentId = nil
-        // Keep lastDrawnAction so we can show it briefly if needed; it'll
-        // be cleared next time the user enters adding mode or Piece mode.
         if let action = state.lastDrawnAction {
             selectedSegmentId = action.segmentId
         }
@@ -737,45 +618,6 @@ struct PieceDetailView: View {
         state.drillQueue = [segment.id]
         state.drillIndex = 0
         state.activeCover = .drill
-    }
-
-    // MARK: - Tempo banner (OCR)
-
-    private func shouldShowTempoBanner(piece: Piece) -> Bool {
-        piece.detectedTempo != nil
-        && piece.detectedTempoAccepted == false
-        && piece.detectedTempoDismissed == false
-    }
-
-    private func tempoBanner(piece: Piece) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Detected tempo: \(piece.detectedTempo ?? 0) BPM")
-                    .font(.subheadline.weight(.medium))
-                Text("Use as the piece's target?")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button("Use") {
-                var p = piece
-                p.targetTempo = piece.detectedTempo
-                p.detectedTempoAccepted = true
-                state.updatePiece(p)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            Button("Dismiss") {
-                var p = piece
-                p.detectedTempoDismissed = true
-                state.updatePiece(p)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(Color(.secondarySystemBackground))
     }
 
     // MARK: - Draw handling

@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// "Past sessions" list on the piece dashboard — newest first, with a
-/// speaker icon on rows where audio is available. Rows without audio are
-/// still tappable and show the session's module timeline without a player.
+/// "Past sessions" list on the Dashboard right pane. Hi-fi §3.2 point 6.
 struct PastSessionsSection: View {
     let state: AppState
     let pieceId: UUID
@@ -15,18 +13,15 @@ struct PastSessionsSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Past sessions")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Past sessions").ppSectionLabel()
             if sessions.isEmpty {
                 Text("No past sessions yet.")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .font(PPFont.small)
+                    .foregroundStyle(Color.ppTert)
                     .padding(.vertical, 8)
             } else {
-                VStack(spacing: 6) {
+                VStack(spacing: 8) {
                     ForEach(sessions.prefix(10)) { session in
                         PastSessionRow(session: session, state: state) {
                             onOpen(session.id)
@@ -48,8 +43,7 @@ struct PastSessionRow: View {
     }
 
     private var moduleSummary: String {
-        let kinds = modules.map { $0.kind.shortLabel.lowercased() }
-        return kinds.joined(separator: " · ")
+        modules.map { $0.kind.shortLabel.lowercased() }.joined(separator: " · ")
     }
 
     private var durationString: String {
@@ -71,37 +65,36 @@ struct PastSessionRow: View {
 
     var body: some View {
         Button(action: onTap) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(dateString)
-                        .font(.subheadline.weight(.medium))
-                    HStack(spacing: 6) {
-                        Text(durationString)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                        if !moduleSummary.isEmpty {
-                            Text("·").foregroundStyle(.tertiary)
-                            Text(moduleSummary)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+            Card(.tight) {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(dateString)
+                            .font(PPFont.bodyStrong)
+                            .foregroundStyle(Color.ppInk)
+                        HStack(spacing: 6) {
+                            Text(durationString)
+                                .font(PPFont.mono(11.5, weight: .medium))
+                                .foregroundStyle(Color.ppMuted)
+                            if !moduleSummary.isEmpty {
+                                Text("·").foregroundStyle(Color.ppLineStrong)
+                                Text(moduleSummary)
+                                    .font(PPFont.ui(11.5))
+                                    .foregroundStyle(Color.ppMuted)
+                                    .lineLimit(1)
+                            }
                         }
                     }
+                    Spacer()
+                    if hasAudio {
+                        Image(systemName: "speaker.wave.2.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.ppAccent)
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.ppTert)
                 }
-                Spacer()
-                if hasAudio {
-                    Image(systemName: "speaker.wave.2.fill")
-                        .font(.caption)
-                        .foregroundStyle(Color.accentColor)
-                }
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
     }

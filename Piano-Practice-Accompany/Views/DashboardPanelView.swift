@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Right pane on the piece's Dashboard / Session surfaces. Shows the full
-/// segment list and, when a segment is selected, an inline stats panel.
+/// Right pane on the piece's Dashboard / Session surfaces. Hi-fi style
+/// (§3.2): ppPaper bg, 18pt section gaps, 20pt side padding, ordered —
+/// Piece config → Sections list + selected stats → Past sessions.
 struct DashboardPanelView: View {
     let state: AppState
     let piece: Piece
@@ -22,42 +23,28 @@ struct DashboardPanelView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 PieceConfigView(state: state, pieceId: piece.id)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 12)
                 if sortedSegments.isEmpty {
                     emptyState
-                        .padding(.top, 32)
                 } else {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Sections")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 12)
-                            .padding(.bottom, 4)
-                        segmentList
-                        if let selected = selectedSegment {
-                            Divider().padding(.vertical, 8)
-                            SegmentStatsView(
-                                state: state,
-                                piece: piece,
-                                segment: selected,
-                                surface: surface,
-                                onStartAdHocDrill: { onStartAdHocDrill(selected) }
-                            )
-                            .padding(.horizontal, 12)
-                            .padding(.bottom, 16)
-                        }
+                    sectionsBlock
+                    if let selected = selectedSegment {
+                        SegmentStatsView(
+                            state: state,
+                            piece: piece,
+                            segment: selected,
+                            surface: surface,
+                            onStartAdHocDrill: { onStartAdHocDrill(selected) }
+                        )
                     }
                 }
-                PastSessionsSection(state: state, pieceId: piece.id) { sid in
-                    reviewSessionId = sid
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
+                pastSessionsBlock
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 20)
         }
+        .background(Color.ppPaper)
         .sheet(item: Binding(
             get: { reviewSessionId.map { PastSessionRef(id: $0) } },
             set: { reviewSessionId = $0?.id }
@@ -71,42 +58,68 @@ struct DashboardPanelView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 14) {
-            Spacer()
+        VStack(spacing: 10) {
             Image(systemName: "rectangle.dashed")
-                .font(.system(size: 36))
-                .foregroundStyle(.tertiary)
+                .font(.system(size: 32))
+                .foregroundStyle(Color.ppTert)
             Text("No segments yet")
-                .font(.headline)
+                .font(PPFont.bodyStrong)
+                .foregroundStyle(Color.ppInk)
             Text("Add segments to start tracking practice progress.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(PPFont.small)
+                .foregroundStyle(Color.ppMuted)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 16)
-            Spacer()
+                .padding(.horizontal, 10)
         }
         .frame(maxWidth: .infinity)
+        .padding(.vertical, 20)
     }
 
-    private var segmentList: some View {
-        VStack(spacing: 4) {
-            ForEach(sortedSegments) { segment in
-                SegmentRowView(
-                    segment: segment,
-                    isChild: state.childrenOfMergedSegments(pieceId: piece.id).contains(segment.id),
-                    piece: piece,
-                    state: state,
-                    isSelected: segment.id == selectedSegmentId,
-                    onTap: { selectedSegmentId = segment.id }
-                )
-                .padding(.horizontal, 8)
+    // MARK: - Sections block
+
+    private var sectionsBlock: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Sections · \(sortedSegments.count)")
+                    .ppSectionLabel()
+                Spacer()
             }
+            VStack(spacing: 2) {
+                ForEach(sortedSegments) { segment in
+                    SegmentRowView(
+                        segment: segment,
+                        isChild: state.childrenOfMergedSegments(pieceId: piece.id).contains(segment.id),
+                        piece: piece,
+                        state: state,
+                        isSelected: segment.id == selectedSegmentId,
+                        onTap: { selectedSegmentId = segment.id }
+                    )
+                }
+            }
+            .padding(6)
+            .background(Color.ppPaper2)
+            .overlay(
+                RoundedRectangle(cornerRadius: PPRadius.lg, style: .continuous)
+                    .strokeBorder(Color.ppLine, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: PPRadius.lg, style: .continuous))
         }
-        .padding(.vertical, 8)
+    }
+
+    // MARK: - Past sessions
+
+    private var pastSessionsBlock: some View {
+        PastSessionsSection(state: state, pieceId: piece.id) { sid in
+            reviewSessionId = sid
+        }
     }
 }
 
-/// Inline stats for the currently selected segment on the dashboard.
+// MARK: - Selected segment stats card
+
+/// Hi-fi segment stats card (§3.2 point 4). Card.subtle background, section
+/// label + mode pill header, KPI grid (Current / Target / Clean%), progress
+/// bar, meta row, and a rationale at the bottom.
 struct SegmentStatsView: View {
     let state: AppState
     let piece: Piece
@@ -125,11 +138,21 @@ struct SegmentStatsView: View {
         return nil
     }
 
-    private var drillConfigText: String {
-        switch segment.defaultDrillMode {
-        case .rep: return "Rep mode · target \(segment.repModeTargetReps) consecutive clean"
-        case .time: return "Time mode · \(segment.timeModeDurationSeconds)s"
-        }
+    private var finalTempo: Int {
+        segment.finalTargetTempo ?? piece.targetTempo ?? 120
+    }
+
+    private var progressValue: Double {
+        let start = Double(segment.targetTempo)
+        let end = Double(finalTempo)
+        guard end > start else { return 1 }
+        let pct = (Double(segment.currentTempo) - start) / (end - start)
+        return max(0, min(1, pct))
+    }
+
+    private var cleanRateText: String {
+        guard let rate = stats.cleanRateAtCurrentTempo else { return "—" }
+        return "\(Int(round(rate * 100)))%"
     }
 
     private var lastAttemptText: String? {
@@ -139,116 +162,77 @@ struct SegmentStatsView: View {
         return fmt.localizedString(for: a.startedAt, relativeTo: Date())
     }
 
-    private var cleanRateText: String? {
-        guard let rate = stats.cleanRateAtCurrentTempo else { return nil }
-        return "\(Int(round(rate * 100)))% clean at \(segment.currentTempo) BPM"
-    }
-
     private var showAdHocDrillButton: Bool {
         guard surface == .session else { return false }
         return state.currentModule?.kind == .freePractice
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            identityBlock
-            drillConfigBlock
-            progressBlock
-            rationaleBlock
-            if showAdHocDrillButton {
-                Button {
-                    onStartAdHocDrill()
-                } label: {
-                    Label("Start drill on this segment", systemImage: "play.fill")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+        Card(.subtle) {
+            VStack(alignment: .leading, spacing: 12) {
+                headerRow
+                kpiRow
+                PPProgress(value: progressValue)
+                metaRow
+                Divider().overlay(Color.ppLine)
+                rationaleBlock
+                if showAdHocDrillButton {
+                    PPButton("▶ Start drill on this section", style: .accent, size: .md) {
+                        onStartAdHocDrill()
+                    }
+                    .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.regular)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
-    private var identityBlock: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(segment.name)
-                .font(.headline)
-            HStack(spacing: 6) {
+    private var headerRow: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Selected section").ppSectionLabel()
+                Text(segment.name)
+                    .font(PPFont.display(18, weight: .medium))
+                    .foregroundStyle(Color.ppInk)
+                    .lineLimit(1)
                 if let r = barRangeText {
                     Text(r)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if segment.bounds.count > 1 {
-                    if barRangeText != nil { Text("·").foregroundStyle(.tertiary) }
-                    Text("\(segment.bounds.count) regions")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if segment.kind == .merged {
-                    if barRangeText != nil || segment.bounds.count > 1 {
-                        Text("·").foregroundStyle(.tertiary)
-                    }
-                    Text("Merged")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(PPFont.small)
+                        .foregroundStyle(Color.ppMuted)
                 }
             }
+            Spacer()
+            Pill(segment.defaultDrillMode.label, style: .default)
         }
     }
 
-    private var drillConfigBlock: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            sectionHeader("Drill config")
-            Text(drillConfigText)
-                .font(.subheadline)
-            HStack(spacing: 16) {
-                Text("Current: \(segment.currentTempo) BPM")
-                Text("Target: \(segment.targetTempo) BPM")
-                if let final = segment.finalTargetTempo ?? piece.targetTempo {
-                    Text("Final: \(final) BPM")
-                }
-            }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
+    private var kpiRow: some View {
+        HStack(spacing: 8) {
+            KPI("Current", value: "\(segment.currentTempo)", unit: "bpm")
+            KPI("Target", value: "\(segment.targetTempo)", unit: "bpm")
+            KPI("Clean", value: cleanRateText, unit: nil)
         }
     }
 
-    private var progressBlock: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            sectionHeader("Progress")
-            HStack(spacing: 16) {
-                Text("\(stats.attemptCount) attempt\(stats.attemptCount == 1 ? "" : "s")")
-                if let c = cleanRateText {
-                    Text(c)
-                }
-            }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
+    private var metaRow: some View {
+        HStack(spacing: 8) {
+            Text("\(stats.attemptCount) attempt\(stats.attemptCount == 1 ? "" : "s")")
             if let last = lastAttemptText {
-                Text("Last: \(last)")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                Text("·").foregroundStyle(Color.ppLineStrong)
+                Text("last \(last)")
             }
+            Spacer()
+            Text("Final \(finalTempo) bpm")
         }
+        .font(PPFont.ui(12))
+        .foregroundStyle(Color.ppMuted)
     }
 
     private var rationaleBlock: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            sectionHeader("Recommendation")
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Recommendation").ppSectionLabel()
             Text(stats.rationale)
-                .font(.subheadline)
+                .font(PPFont.small)
+                .foregroundStyle(Color.ppInk2)
         }
     }
-
-    private func sectionHeader(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.secondary)
-    }
 }
-

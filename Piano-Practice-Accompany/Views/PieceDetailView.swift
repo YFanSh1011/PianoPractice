@@ -45,11 +45,15 @@ struct PieceDetailView: View {
                 HStack(spacing: 0) {
                     leftPane(piece: piece)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Divider()
+                        .background(Color.ppPaper2)
+                    Rectangle()
+                        .frame(width: 1)
+                        .foregroundStyle(Color.ppLine)
                     rightPane(piece: piece)
-                        .frame(width: 340)
-                        .background(Color(.systemBackground))
+                        .frame(width: 380)
+                        .background(Color.ppPaper)
                 }
+                .background(Color.ppBg)
             } else {
                 ProgressView()
             }

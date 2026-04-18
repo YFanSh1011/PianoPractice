@@ -191,10 +191,13 @@ final class PDFReaderContainerView: UIView {
     }
 
     private func statusColor(for status: SegmentStatus) -> UIColor {
+        // Hi-fi mapping — active segments show in the Guided module hue
+        // (most segments are drilled there); maintenance segments show in
+        // the Free practice hue; archived segments go grey.
         switch status {
-        case .active: return .systemBlue
-        case .maintenance: return .systemGreen
-        case .archived: return .systemGray
+        case .active:      return UIColor(Color.ppGuided)
+        case .maintenance: return UIColor(Color.ppFree)
+        case .archived:    return UIColor(ppHex: 0x8A92A0)  // ppTert
         }
     }
 

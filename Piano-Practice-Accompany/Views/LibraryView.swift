@@ -8,49 +8,17 @@ struct LibraryView: View {
     @State private var showProgress = false
     @State private var showSettings = false
 
-    private let columns = [GridItem(.adaptive(minimum: 210, maximum: 260), spacing: 24)]
+    private let columns = [GridItem(.adaptive(minimum: 210, maximum: 260), spacing: PPSpace.xl)]
 
     var body: some View {
-        ScrollView {
-            if state.pieces.isEmpty {
-                emptyState
-                    .frame(maxWidth: .infinity, minHeight: 500)
-            } else {
-                LazyVGrid(columns: columns, spacing: 24) {
-                    ForEach(state.pieces) { piece in
-                        Button {
-                            state.selectedPieceId = piece.id
-                        } label: {
-                            PieceCardView(piece: piece, state: state)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button(role: .destructive) {
-                                state.deletePiece(id: piece.id)
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                        }
-                    }
-                    addPieceCard
-                }
-                .padding(24)
+        ZStack {
+            Color.ppBg.ignoresSafeArea()
+            VStack(spacing: 0) {
+                libraryNavBar
+                content
             }
         }
-        .navigationTitle("Piano Practice")
-        .navigationBarTitleDisplayMode(.large)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { showProgress = true } label: {
-                    Label("Progress", systemImage: "chart.line.uptrend.xyaxis")
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { showSettings = true } label: {
-                    Label("Settings", systemImage: "gearshape")
-                }
-            }
-        }
+        .navigationBarHidden(true)
         .sheet(isPresented: $showProgress) {
             NavigationStack {
                 GlobalProgressView(state: state)
@@ -89,30 +57,95 @@ struct LibraryView: View {
         }
     }
 
-    private struct ImportURLBox: Identifiable {
-        let url: URL
-        var id: String { url.absoluteString }
+    // MARK: - Nav bar
+
+    private var libraryNavBar: some View {
+        HStack(spacing: 14) {
+            Text("Piano Practice")
+                .font(PPFont.display(20, weight: .medium))
+                .foregroundStyle(Color.ppInk)
+            Spacer()
+            PPButton(.default, size: .md) {
+                showProgress = true
+            } label: {
+                Label {
+                    Text("Progress")
+                } icon: {
+                    Image(systemName: "chart.line.uptrend.xyaxis")
+                }
+            }
+            PPButton(.default, size: .md) {
+                showSettings = true
+            } label: {
+                Image(systemName: "gearshape")
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 10)
+        .background(
+            Color.ppPaper
+                .overlay(Rectangle().frame(height: 1).foregroundStyle(Color.ppLine),
+                         alignment: .bottom)
+        )
+    }
+
+    // MARK: - Content
+
+    @ViewBuilder
+    private var content: some View {
+        if state.pieces.isEmpty {
+            emptyState
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: PPSpace.xl) {
+                    ForEach(state.pieces) { piece in
+                        Button {
+                            state.selectedPieceId = piece.id
+                        } label: {
+                            PieceCardView(piece: piece, state: state)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                state.deletePiece(id: piece.id)
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
+                    }
+                    addPieceCard
+                }
+                .padding(.horizontal, 28)
+                .padding(.top, 28)
+                .padding(.bottom, 40)
+            }
+        }
     }
 
     private var emptyState: some View {
-        VStack(spacing: 24) {
-            Image(systemName: "music.note.list")
-                .font(.system(size: 60, weight: .light))
-                .foregroundStyle(.secondary)
-            Text("No pieces yet")
-                .font(.title2)
-                .foregroundStyle(.primary)
-            Text("Add your first piece to get started")
-                .foregroundStyle(.secondary)
-            Button {
-                showDocumentPicker = true
-            } label: {
-                Label("Add piece", systemImage: "plus")
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 12)
+        VStack(spacing: 18) {
+            Circle()
+                .strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
+                .frame(width: 80, height: 80)
+                .foregroundStyle(Color.ppTert.opacity(0.7))
+                .overlay(
+                    Image(systemName: "music.note")
+                        .font(.system(size: 28, weight: .light))
+                        .foregroundStyle(Color.ppMuted)
+                )
+            VStack(spacing: 4) {
+                Text("No pieces yet")
+                    .font(PPFont.display(22, weight: .medium))
+                    .foregroundStyle(Color.ppInk)
+                Text("Import a PDF score to get started.")
+                    .font(PPFont.small)
+                    .foregroundStyle(Color.ppMuted)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+            PPButton("+ Add your first piece", style: .accent, size: .lg) {
+                showDocumentPicker = true
+            }
+            .padding(.top, 4)
         }
     }
 
@@ -120,33 +153,45 @@ struct LibraryView: View {
         Button {
             showDocumentPicker = true
         } label: {
-            VStack(spacing: 12) {
-                Spacer()
-                Image(systemName: "plus")
-                    .font(.system(size: 44, weight: .light))
-                    .foregroundStyle(.secondary)
-                Text("Add piece")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
-                Spacer()
+            VStack(spacing: 10) {
+                Circle()
+                    .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                    .frame(width: 52, height: 52)
+                    .foregroundStyle(Color.ppTert.opacity(0.6))
+                    .overlay(
+                        Image(systemName: "plus")
+                            .font(.system(size: 22, weight: .light))
+                            .foregroundStyle(Color.ppMuted)
+                    )
+                VStack(spacing: 2) {
+                    Text("Add piece")
+                        .font(PPFont.bodyStrong)
+                        .foregroundStyle(Color.ppInk2)
+                    Text("Import a PDF score")
+                        .font(PPFont.small)
+                        .foregroundStyle(Color.ppMuted)
+                }
             }
-            .frame(height: 260)
             .frame(maxWidth: .infinity)
+            .frame(height: 260)
             .overlay(
-                RoundedRectangle(cornerRadius: 16)
-                    .stroke(style: StrokeStyle(lineWidth: 2, dash: [8]))
-                    .foregroundStyle(.secondary.opacity(0.5))
+                RoundedRectangle(cornerRadius: PPRadius.xl, style: .continuous)
+                    .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+                    .foregroundStyle(Color.ppLineStrong)
             )
         }
         .buttonStyle(.plain)
     }
 
+    private struct ImportURLBox: Identifiable {
+        let url: URL
+        var id: String { url.absoluteString }
+    }
+
     private func handleImport(_ result: Result<[URL], Error>) {
         switch result {
         case .success(let urls):
-            if let url = urls.first {
-                importStagedURL = url
-            }
+            if let url = urls.first { importStagedURL = url }
         case .failure:
             break
         }

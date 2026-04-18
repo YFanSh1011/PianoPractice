@@ -47,27 +47,30 @@ struct SessionReviewView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    header
-                    if hasAudio {
-                        timelineStrip
-                        transportBlock
-                    } else if recording?.endReason == .userDeleted {
-                        deletedCaption
-                        readOnlyTimeline
-                    } else {
-                        readOnlyTimeline
+            ZStack {
+                Color.ppBg.ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        header
+                        if hasAudio {
+                            transportCard
+                            scrubByModuleBlock
+                        } else if recording?.endReason == .userDeleted {
+                            deletedCaption
+                            readOnlyTimelineCard
+                        } else {
+                            readOnlyTimelineCard
+                        }
+                        moduleListBlock
                     }
-                    moduleListBlock
+                    .padding(24)
                 }
-                .padding()
             }
             .navigationTitle("Session review")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") {
+                    PPButton("Done", style: .primary, size: .sm) {
                         player.stop()
                         dismiss()
                     }
@@ -110,84 +113,52 @@ struct SessionReviewView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
+            Text("Session").ppSectionLabel()
             if let piece {
-                Text(piece.name).font(.title3.bold())
+                Text(piece.name)
+                    .font(PPFont.display(28, weight: .medium))
+                    .foregroundStyle(Color.ppInk)
             }
             if let started = session?.startedAt {
-                Text(dateString(started)).foregroundStyle(.secondary)
+                Text(dateString(started))
+                    .font(PPFont.small)
+                    .foregroundStyle(Color.ppMuted)
             }
-            HStack(spacing: 16) {
-                Label("Duration: \(formatDuration(timelineDuration))",
-                      systemImage: "clock")
-                    .font(.subheadline.monospacedDigit())
+            HStack(spacing: 14) {
+                Label("\(formatDuration(timelineDuration))", systemImage: "clock")
+                    .font(PPFont.mono(12))
+                    .foregroundStyle(Color.ppMuted)
                 if let reason = recording?.endReason, reason != .sessionEnded, reason != .userDeleted {
-                    Label(endReasonDescription(reason),
-                          systemImage: "exclamationmark.triangle")
-                        .font(.caption)
+                    Label(endReasonDescription(reason), systemImage: "exclamationmark.triangle")
+                        .font(PPFont.small)
                         .foregroundStyle(.orange)
                 }
             }
-            .foregroundStyle(.secondary)
+            .padding(.top, 4)
         }
     }
 
     // MARK: - Timeline strip
 
-    private var timelineStrip: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(Color(.secondarySystemBackground))
-
-                HStack(spacing: 1) {
-                    ForEach(moduleBands, id: \.module.id) { band in
-                        moduleBand(band: band, totalWidth: geo.size.width)
-                    }
-                    if tailAfterRecording > 0 {
-                        Rectangle()
-                            .fill(Color(.tertiarySystemBackground))
-                            .overlay(
-                                Text("No audio")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            )
-                            .frame(width: max(2, geo.size.width * CGFloat(tailAfterRecording / max(1, timelineDuration))))
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-
-                // Current playback head
-                if hasAudio, player.duration > 0 {
-                    let frac = min(1, max(0, player.currentTime / player.duration))
-                    Rectangle()
-                        .fill(Color.primary.opacity(0.7))
-                        .frame(width: 2)
-                        .offset(x: geo.size.width * frac)
-                }
-            }
-        }
-        .frame(height: 44)
-    }
-
-    private func moduleBand(band: ModuleBand, totalWidth: CGFloat) -> some View {
+    private func moduleBand(band: ModuleBandInfo, totalWidth: CGFloat) -> some View {
         let total = max(1, timelineDuration)
         let widthFrac = band.durationInAudio / total
         return Rectangle()
-            .fill(band.module.kind.bandColor)
+            .fill(band.module.kind.ppColor)
             .overlay(
                 Text(bandLabel(band: band))
-                    .font(.caption2.weight(.semibold))
+                    .font(PPFont.mono(11, weight: .medium))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, 6)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.5),
+                    .minimumScaleFactor(0.6),
                 alignment: .leading
             )
             .frame(width: max(4, totalWidth * CGFloat(widthFrac)))
             .onTapGesture { playModule(band.module) }
     }
 
-    private func bandLabel(band: ModuleBand) -> String {
+    private func bandLabel(band: ModuleBandInfo) -> String {
         let label = band.module.kind.shortLabel
         if band.durationInAudio >= 30 {
             return "\(label) · \(formatDuration(band.durationInAudio))"
@@ -199,93 +170,152 @@ struct SessionReviewView: View {
 
     private var moduleListBlock: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Modules")
-                .font(.headline)
-            ForEach(moduleBands, id: \.module.id) { band in
-                moduleRow(band: band)
+            Text("Modules").ppSectionLabel()
+            VStack(spacing: 8) {
+                ForEach(moduleBands, id: \.module.id) { band in
+                    moduleRow(band: band)
+                }
             }
         }
     }
 
-    private func moduleRow(band: ModuleBand) -> some View {
+    private func moduleRow(band: ModuleBandInfo) -> some View {
         let isActive = band.module.id == activeModuleId
         return HStack(spacing: 12) {
-            Circle()
-                .fill(band.module.kind.bandColor)
-                .frame(width: 10, height: 10)
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(band.module.kind.ppColor)
+                .frame(width: 4, height: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(band.module.kind.label)
-                    .font(.subheadline.weight(.medium))
+                    .font(PPFont.bodyStrong)
+                    .foregroundStyle(Color.ppInk)
                 Text("Starts \(formatDuration(band.offset)) · \(formatDuration(band.durationInAudio))")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .font(PPFont.mono(11))
+                    .foregroundStyle(Color.ppMuted)
             }
             Spacer()
             if hasAudio {
-                Button {
-                    playModule(band.module)
-                } label: {
+                Button { playModule(band.module) } label: {
                     Image(systemName: isActive && player.state == .playing
-                          ? "pause.circle.fill" : "play.circle.fill")
-                        .font(.title2)
+                          ? "pause.fill" : "play.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(Color.ppAccent)
+                        .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(isActive ? Color.accentColor.opacity(0.1) : Color(.secondarySystemBackground))
+            RoundedRectangle(cornerRadius: PPRadius.md, style: .continuous)
+                .fill(isActive ? Color.ppAccentWash : Color.ppPaper)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: PPRadius.md, style: .continuous)
+                .strokeBorder(isActive ? Color.ppAccentLine : Color.ppLine, lineWidth: 1)
         )
     }
 
     // MARK: - Transport
 
-    private var transportBlock: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 20) {
-                Button { player.stop(); activeModuleId = nil } label: {
-                    Image(systemName: "stop.fill").font(.title2)
+    private var transportCard: some View {
+        Card {
+            VStack(spacing: 14) {
+                HStack(spacing: 16) {
+                    Button { togglePlayPause() } label: {
+                        Image(systemName: player.state == .playing
+                              ? "pause.fill" : "play.fill")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 54, height: 54)
+                            .background(Color.ppInk)
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .ppShadowMd()
+
+                    Text("\(formatDuration(player.currentTime)) / \(formatDuration(player.duration))")
+                        .font(PPFont.mono(14, weight: .medium))
+                        .foregroundStyle(Color.ppInk)
+
+                    if let activeId = activeModuleId,
+                       let m = modules.first(where: { $0.id == activeId }) {
+                        Pill(m.kind.label, style: .module(m.kind))
+                    }
+
+                    Spacer()
+
+                    Button { player.stop(); activeModuleId = nil } label: {
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Color.ppInk2)
+                            .frame(width: 34, height: 34)
+                            .background(Color.ppPaper2)
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
 
-                Button { togglePlayPause() } label: {
-                    Image(systemName: player.state == .playing
-                          ? "pause.circle.fill"
-                          : "play.circle.fill")
-                        .font(.largeTitle)
+                timelineStripHiFi
+
+                Toggle(isOn: $continuePastModule) {
+                    Text("Continue past module boundary")
+                        .font(PPFont.small)
+                        .foregroundStyle(Color.ppMuted)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
-
-                Spacer()
-
-                Text("\(formatDuration(player.currentTime)) / \(formatDuration(player.duration))")
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            Toggle("Continue past module boundary", isOn: $continuePastModule)
-                .font(.caption)
+                .tint(.ppAccent)
                 .onChange(of: continuePastModule) { _, _ in
-                    // If toggled on mid-playback, clear the slice end so the
-                    // player keeps going. Toggling off takes effect on the
-                    // next module play.
-                    if continuePastModule {
-                        // No public API to clear sliceEnd in-flight; cheapest
-                        // thing is to resume with nil end from current time.
-                        if player.state == .playing {
-                            let t = player.currentTime
-                            player.stop()
-                            player.play(from: t, until: nil)
-                        }
+                    if continuePastModule, player.state == .playing {
+                        let t = player.currentTime
+                        player.stop()
+                        player.play(from: t, until: nil)
                     }
                 }
+            }
         }
-        .padding(12)
-        .background(Color(.secondarySystemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var timelineStripHiFi: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                HStack(spacing: 1) {
+                    ForEach(moduleBands, id: \.module.id) { band in
+                        moduleBand(band: band, totalWidth: geo.size.width)
+                    }
+                    if tailAfterRecording > 0 {
+                        Rectangle()
+                            .fill(Color.ppPaper2)
+                            .overlay(
+                                Text("No audio")
+                                    .font(PPFont.mono(10))
+                                    .foregroundStyle(Color.ppMuted)
+                            )
+                            .frame(width: max(2, geo.size.width * CGFloat(tailAfterRecording / max(1, timelineDuration))))
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                if hasAudio, player.duration > 0 {
+                    let frac = min(1, max(0, player.currentTime / player.duration))
+                    Rectangle()
+                        .fill(Color.ppInk)
+                        .frame(width: 2)
+                        .offset(x: geo.size.width * frac)
+                }
+            }
+        }
+        .frame(height: 36)
+    }
+
+    private var scrubByModuleBlock: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Scrub by module").ppSectionLabel()
+            timelineStripHiFi
+                .frame(height: 56)
+        }
     }
 
     private func togglePlayPause() {
@@ -314,26 +344,27 @@ struct SessionReviewView: View {
 
     // MARK: - Read-only / deleted states
 
-    private var readOnlyTimeline: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Timeline")
-                .font(.headline)
-            HStack(spacing: 1) {
-                ForEach(moduleBands, id: \.module.id) { band in
-                    Rectangle()
-                        .fill(band.module.kind.bandColor)
-                        .frame(height: 28)
+    private var readOnlyTimelineCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Timeline").ppSectionLabel()
+                HStack(spacing: 1) {
+                    ForEach(moduleBands, id: \.module.id) { band in
+                        Rectangle()
+                            .fill(band.module.kind.ppColor)
+                            .frame(height: 28)
+                    }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: 6))
             }
-            .clipShape(RoundedRectangle(cornerRadius: 6))
         }
     }
 
     private var deletedCaption: some View {
         Label("Audio deleted. Practice data is still here.",
               systemImage: "trash")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(PPFont.small)
+            .foregroundStyle(Color.ppMuted)
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(.secondarySystemBackground))
@@ -342,7 +373,7 @@ struct SessionReviewView: View {
 
     // MARK: - Helpers
 
-    private struct ModuleBand {
+    private struct ModuleBandInfo {
         let module: SessionModule
         /// Offset from start of audio (or session) in seconds.
         let offset: TimeInterval
@@ -351,14 +382,14 @@ struct SessionReviewView: View {
         let durationInAudio: TimeInterval
     }
 
-    private var moduleBands: [ModuleBand] {
+    private var moduleBands: [ModuleBandInfo] {
         guard !modules.isEmpty else { return [] }
         let anchor: Date = recordingStart ?? session?.startedAt ?? modules[0].startedAt
         let recordingEnd: Date? = {
             guard let rec = recording, rec.durationSeconds > 0 else { return nil }
             return rec.startedAt.addingTimeInterval(rec.durationSeconds)
         }()
-        var bands: [ModuleBand] = []
+        var bands: [ModuleBandInfo] = []
         for module in modules {
             let moduleStart = module.startedAt
             let moduleEnd = module.endedAt ?? session?.endedAt ?? Date()
@@ -368,7 +399,7 @@ struct SessionReviewView: View {
             let offset = max(0, moduleStart.timeIntervalSince(anchor))
             let duration = clippedEnd.timeIntervalSince(moduleStart)
             if duration <= 0 { continue }
-            bands.append(ModuleBand(module: module,
+            bands.append(ModuleBandInfo(module: module,
                                      offset: offset,
                                      durationInAudio: duration))
         }

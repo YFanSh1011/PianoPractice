@@ -26,7 +26,13 @@ final class AppState {
     // UI state — not persisted
     var selectedPieceId: UUID?
     var segmentationModeActive: Bool = false
+    /// Set when the user has explicitly asked the next drawn rectangle to
+    /// extend an existing segment (via the "+ Add region" button on the
+    /// toast). Reset back to nil after that single rectangle is drawn.
     var activeExtensionSegmentId: UUID?
+    /// Describes the most recent draw action so the toast can show its name
+    /// and undo it. Cleared when segmentation mode exits.
+    var lastDrawnAction: LastDrawnAction?
 
     private let persistence = PersistenceService()
     private var saveTask: Task<Void, Never>?

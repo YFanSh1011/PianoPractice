@@ -98,7 +98,7 @@ struct PieceDetailView: View {
     }
 
     private func pdfSide(piece: Piece) -> some View {
-        ZStack(alignment: .topLeading) {
+        ZStack(alignment: .top) {
             PDFReaderView(
                 pdfFilename: piece.pdfFilename,
                 segments: segments,
@@ -115,23 +115,38 @@ struct PieceDetailView: View {
             .background(Color(.secondarySystemBackground))
 
             if state.segmentationModeActive {
-                segmentationBanner
-                    .padding(12)
+                VStack(spacing: 10) {
+                    segmentationBanner
+                    if let action = state.lastDrawnAction {
+                        lastDrawnToast(action: action)
+                    }
+                }
+                .padding(12)
             }
         }
     }
 
     private var segmentationBanner: some View {
         HStack(spacing: 12) {
-            Image(systemName: "pencil.tip.crop.circle")
-            Text(state.activeExtensionSegmentId == nil
-                 ? "Draw segments — tap Done when finished"
-                 : "Extending a segment — draw another region")
-                .font(.subheadline)
+            Image(systemName: state.activeExtensionSegmentId == nil
+                  ? "rectangle.dashed.badge.plus"
+                  : "plus.rectangle.on.rectangle")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(state.activeExtensionSegmentId == nil
+                     ? "Each rectangle creates a new segment"
+                     : extendingBannerText)
+                    .font(.subheadline.weight(.medium))
+                Text(state.activeExtensionSegmentId == nil
+                     ? "Tap Done when finished. Use the toast below to extend the last segment."
+                     : "Draw the next region for this segment.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Spacer()
             Button {
                 state.segmentationModeActive = false
                 state.activeExtensionSegmentId = nil
+                state.lastDrawnAction = nil
             } label: {
                 Text("Done").bold()
             }
@@ -146,6 +161,78 @@ struct PieceDetailView: View {
         .shadow(radius: 2)
     }
 
+    private var extendingBannerText: String {
+        guard let id = state.activeExtensionSegmentId,
+              let name = state.segment(for: id)?.name else {
+            return "Extending a segment"
+        }
+        return "Extending \(name)"
+    }
+
+    private func lastDrawnToast(action: LastDrawnAction) -> some View {
+        let segment = state.segment(for: action.segmentId)
+        let verb: String = {
+            switch action {
+            case .created: return "New segment"
+            case .extended: return "Added region to"
+            }
+        }()
+        return HStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verb)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(segment?.name ?? "(removed)")
+                    .font(.subheadline.weight(.medium))
+            }
+            Spacer()
+            Button {
+                undoLastDrawnAction(action: action)
+            } label: {
+                Label("Undo", systemImage: "arrow.uturn.backward")
+                    .labelStyle(.titleAndIcon)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            Button {
+                state.activeExtensionSegmentId = action.segmentId
+            } label: {
+                Label("Add region", systemImage: "plus")
+                    .labelStyle(.titleAndIcon)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .disabled(segment == nil || segment?.kind == .merged || state.activeExtensionSegmentId == action.segmentId)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.ultraThinMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator)))
+        .shadow(radius: 2)
+    }
+
+    private func undoLastDrawnAction(action: LastDrawnAction) {
+        switch action {
+        case .created(let id):
+            state.deleteSegment(id: id)
+        case .extended(let id, let regionIndex):
+            if var segment = state.segment(for: id),
+               segment.bounds.indices.contains(regionIndex) {
+                segment.bounds.remove(at: regionIndex)
+                if segment.bounds.isEmpty {
+                    state.deleteSegment(id: id)
+                } else {
+                    state.updateSegment(segment)
+                }
+            }
+        }
+        state.lastDrawnAction = nil
+        state.activeExtensionSegmentId = nil
+    }
+
     @ViewBuilder
     private func panelSide(piece: Piece) -> some View {
         VStack(spacing: 0) {
@@ -158,6 +245,7 @@ struct PieceDetailView: View {
                 state.segmentationModeActive.toggle()
                 if !state.segmentationModeActive {
                     state.activeExtensionSegmentId = nil
+                    state.lastDrawnAction = nil
                 }
             } label: {
                 Label(state.segmentationModeActive ? "Done" : "Create segments",
@@ -251,16 +339,23 @@ struct PieceDetailView: View {
         guard state.segmentationModeActive else { return }
         let bounds = SegmentBounds(pageIndex: pageIndex, rect: rect)
 
+        // If (and ONLY if) the user explicitly asked for an extension via the
+        // toast, append to that segment. One extension per opt-in.
         if let extendingId = state.activeExtensionSegmentId,
-           var segment = state.segment(for: extendingId) {
+           var segment = state.segment(for: extendingId),
+           segment.kind == .atomic {
             segment.bounds.append(bounds)
             segment.name = OCRService.nameForBounds(segment.bounds,
                                                     in: piece,
                                                     fallbackIndex: fallbackSegmentIndex)
             state.updateSegment(segment)
+            state.lastDrawnAction = .extended(segmentId: segment.id,
+                                              regionIndex: segment.bounds.count - 1)
+            state.activeExtensionSegmentId = nil
             return
         }
 
+        // Default: new rectangle → new atomic segment.
         let target = piece.targetTempo ?? 120
         let startingTempo = piece.targetTempo != nil ? max(40, target / 2) : 60
         let name = OCRService.nameForBounds([bounds], in: piece, fallbackIndex: fallbackSegmentIndex)
@@ -276,6 +371,7 @@ struct PieceDetailView: View {
             createdAt: Date()
         )
         state.addSegment(segment)
-        state.activeExtensionSegmentId = segment.id
+        state.lastDrawnAction = .created(segmentId: segment.id)
+        state.activeExtensionSegmentId = nil
     }
 }

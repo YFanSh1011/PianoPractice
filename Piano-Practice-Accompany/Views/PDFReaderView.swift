@@ -2,9 +2,12 @@ import SwiftUI
 import PDFKit
 import UIKit
 
-/// Displays a PDF with segment rectangles overlaid. When `drawingEnabled`
-/// is true, one-finger drag on the PDF produces a rectangle in PDF-page
-/// coordinates and invokes `onRectangleDrawn`.
+/// PDF reader with segment rectangles rendered as PDFAnnotationSquare
+/// objects attached to the in-memory PDFDocument. PDFKit handles scroll,
+/// zoom, and rotation natively — no custom coordinate tracking needed.
+///
+/// When `drawingEnabled` is true, a transparent drag-to-draw view on top
+/// captures the in-progress rectangle and reports PDF-space coordinates.
 struct PDFReaderView: UIViewRepresentable {
     let pdfFilename: String
     let segments: [Segment]
@@ -46,19 +49,20 @@ struct PDFReaderView: UIViewRepresentable {
     }
 }
 
-/// UIView subclass that hosts a PDFView + overlay layer. Custom gesture
-/// recognition uses the coordinator closures above.
 final class PDFReaderContainerView: UIView {
     weak var coordinator: PDFReaderView.Coordinator?
 
     private let pdfView = PDFView()
-    private let overlayView = PDFSegmentOverlayView()
     private let drawingView = PDFDrawingView()
 
     private var currentFilename: String?
     private var currentSegments: [Segment] = []
     private var currentSelectedId: UUID?
     private var drawingEnabled = false
+
+    /// Maps segment id → the annotations we added for it (one per bounds entry).
+    /// Held in our state so we can surgically remove/update when segments change.
+    private var annotationMap: [UUID: [PDFAnnotation]] = [:]
 
     private var tapRecognizer: UITapGestureRecognizer!
 
@@ -87,17 +91,6 @@ final class PDFReaderContainerView: UIView {
             pdfView.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
 
-        overlayView.translatesAutoresizingMaskIntoConstraints = false
-        overlayView.backgroundColor = .clear
-        overlayView.isUserInteractionEnabled = false
-        addSubview(overlayView)
-        NSLayoutConstraint.activate([
-            overlayView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            overlayView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            overlayView.topAnchor.constraint(equalTo: topAnchor),
-            overlayView.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
-
         drawingView.translatesAutoresizingMaskIntoConstraints = false
         drawingView.backgroundColor = .clear
         drawingView.isHidden = true
@@ -116,19 +109,6 @@ final class PDFReaderContainerView: UIView {
         tapRecognizer = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         tapRecognizer.delegate = self
         addGestureRecognizer(tapRecognizer)
-
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(refreshOverlay),
-            name: Notification.Name.PDFViewPageChanged,
-            object: pdfView
-        )
-        // Refresh when scrolling/zooming changes layout
-        pdfView.subviews.forEach { sv in
-            if let scroll = sv as? UIScrollView {
-                scroll.delegate = self
-            }
-        }
     }
 
     func load(pdfFilename: String,
@@ -139,22 +119,90 @@ final class PDFReaderContainerView: UIView {
             currentFilename = pdfFilename
             let url = PDFFileManager.shared.url(for: pdfFilename)
             pdfView.document = PDFDocument(url: url)
-            DispatchQueue.main.async { [weak self] in
-                self?.refreshOverlay()
-            }
+            annotationMap.removeAll()
         }
         currentSegments = segments
         currentSelectedId = selectedSegmentId
         self.drawingEnabled = drawingEnabled
         drawingView.isHidden = !drawingEnabled
         drawingView.isUserInteractionEnabled = drawingEnabled
-        refreshOverlay()
+        drawingView.pdfView = pdfView
+        syncAnnotations()
     }
+
+    // MARK: - Annotation sync
+
+    private func syncAnnotations() {
+        guard let document = pdfView.document else { return }
+
+        // Collect the set of segment ids we want to keep.
+        let wantedIds = Set(currentSegments.map { $0.id })
+
+        // Remove annotations for segments that no longer exist.
+        for (id, annots) in annotationMap where !wantedIds.contains(id) {
+            for a in annots { a.page?.removeAnnotation(a) }
+            annotationMap.removeValue(forKey: id)
+        }
+
+        // Upsert each segment's annotations. Simple strategy: wipe and redraw
+        // per segment — keeps the style update path trivial.
+        for segment in currentSegments {
+            if let existing = annotationMap[segment.id] {
+                for a in existing { a.page?.removeAnnotation(a) }
+            }
+            var newAnnots: [PDFAnnotation] = []
+            for bounds in segment.bounds {
+                guard bounds.pageIndex >= 0,
+                      bounds.pageIndex < document.pageCount,
+                      let page = document.page(at: bounds.pageIndex) else { continue }
+                let annot = makeAnnotation(for: segment, bounds: bounds.rect,
+                                           isSelected: segment.id == currentSelectedId)
+                page.addAnnotation(annot)
+                newAnnots.append(annot)
+            }
+            annotationMap[segment.id] = newAnnots
+        }
+    }
+
+    private func makeAnnotation(for segment: Segment,
+                                bounds: CGRect,
+                                isSelected: Bool) -> PDFAnnotation {
+        let annotation = PDFAnnotation(bounds: bounds, forType: .square, withProperties: nil)
+        let color = statusColor(for: segment.status)
+        annotation.color = color.withAlphaComponent(isSelected ? 1.0 : 0.85)
+        annotation.interiorColor = color.withAlphaComponent(isSelected ? 0.35 : 0.2)
+        let border = PDFBorder()
+        border.lineWidth = isSelected ? 3 : 2
+        border.style = .solid
+        annotation.border = border
+        // Stash the segment id so we can recover it from hit-tests.
+        annotation.userName = segment.id.uuidString
+        return annotation
+    }
+
+    private func statusColor(for status: SegmentStatus) -> UIColor {
+        switch status {
+        case .active: return .systemBlue
+        case .maintenance: return .systemGreen
+        case .archived: return .systemGray
+        }
+    }
+
+    // MARK: - Hit testing
 
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
         let location = recognizer.location(in: self)
         guard let page = pdfView.page(for: location, nearest: true) else { return }
         let pdfLocation = pdfView.convert(location, to: page)
+        // Prefer PDFKit's own hit-test so we pick up the annotation the user sees.
+        if let annot = page.annotation(at: pdfLocation),
+           let name = annot.userName,
+           let id = UUID(uuidString: name) {
+            coordinator?.onTapSegment(id)
+            return
+        }
+        // Fallback: contains-check against stored bounds (handles very thin
+        // annotations where PDFKit's hit region may miss).
         guard let doc = pdfView.document else { return }
         let pageIndex = doc.index(for: page)
         for segment in currentSegments {
@@ -166,23 +214,6 @@ final class PDFReaderContainerView: UIView {
             }
         }
     }
-
-    @objc private func refreshOverlay() {
-        overlayView.update(
-            pdfView: pdfView,
-            segments: currentSegments,
-            selectedSegmentId: currentSelectedId
-        )
-        drawingView.pdfView = pdfView
-        drawingView.update()
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        DispatchQueue.main.async { [weak self] in
-            self?.refreshOverlay()
-        }
-    }
 }
 
 extension PDFReaderContainerView: UIGestureRecognizerDelegate {
@@ -190,11 +221,4 @@ extension PDFReaderContainerView: UIGestureRecognizerDelegate {
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         true
     }
-}
-
-extension PDFReaderContainerView: UIScrollViewDelegate {
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { refreshOverlay() }
-    func scrollViewDidZoom(_ scrollView: UIScrollView) { refreshOverlay() }
-    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { refreshOverlay() }
-    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { refreshOverlay() }
 }

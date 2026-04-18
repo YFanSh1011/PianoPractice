@@ -84,12 +84,27 @@ final class AppState {
     var activeExtensionSegmentId: UUID?
     var lastDrawnAction: LastDrawnAction?
 
+    let audioRecorder = AudioRecordingService()
+    /// Non-nil when the recorder auto-stopped and we want to surface a
+    /// single-shot alert to the user (interruption, backgrounded, low space).
+    var pendingAudioAutoStopReason: RecordingEndReason?
+
     private let persistence = PersistenceService()
     private var saveTask: Task<Void, Never>?
 
     init(skipLoad: Bool = false) {
         if !skipLoad {
             load()
+        }
+        audioRecorder.onStopped = { [weak self] recording, sessionId in
+            Task { @MainActor in
+                self?.applyAudioRecording(recording, to: sessionId)
+            }
+        }
+        audioRecorder.onAutoStopped = { [weak self] reason in
+            Task { @MainActor in
+                self?.pendingAudioAutoStopReason = reason
+            }
         }
     }
 
@@ -112,8 +127,12 @@ final class AppState {
         let removedSegmentIds = Set(segments.filter { $0.pieceId == id }.map { $0.id })
         segments.removeAll { $0.pieceId == id }
         attempts.removeAll { removedSegmentIds.contains($0.segmentId) }
-        // Remove sessions/modules tied to this piece (v1 piece-scoped model).
         let removedSessionIds = Set(sessions.filter { $0.pieceId == id }.map { $0.id })
+        // Delete any audio files for the piece's sessions.
+        for sid in removedSessionIds {
+            let url = AudioRecording.fileURL(for: sid)
+            try? FileManager.default.removeItem(at: url)
+        }
         sessions.removeAll { removedSessionIds.contains($0.id) }
         sessionModules.removeAll { removedSessionIds.contains($0.sessionId) }
         scheduleSave()
@@ -203,7 +222,9 @@ final class AppState {
     // MARK: - Session lifecycle
 
     @discardableResult
-    func startSession(pieceId: UUID, initialKind: ModuleKind) -> UUID {
+    func startSession(pieceId: UUID,
+                      initialKind: ModuleKind,
+                      enableRecording: Bool = false) -> UUID {
         let now = Date()
         let session = Session(pieceId: pieceId, startedAt: now)
         sessions.append(session)
@@ -211,14 +232,42 @@ final class AppState {
                                    kind: initialKind,
                                    startedAt: now)
         sessionModules.append(module)
-        // Link module to session.
         if let sIdx = sessions.firstIndex(where: { $0.id == session.id }) {
             sessions[sIdx].moduleIds = [module.id]
         }
         currentSessionId = session.id
         currentModuleId = module.id
+        if enableRecording, let initial = audioRecorder.start(sessionId: session.id) {
+            if let sIdx = sessions.firstIndex(where: { $0.id == session.id }) {
+                sessions[sIdx].audioRecording = initial
+            }
+        }
         scheduleSave()
         return session.id
+    }
+
+    /// Finalise the session's audio recording with the data published by
+    /// AudioRecordingService. Called from both the onStopped callback and
+    /// explicitly from endSession.
+    @MainActor
+    func applyAudioRecording(_ recording: AudioRecording, to sessionId: UUID) {
+        guard let idx = sessions.firstIndex(where: { $0.id == sessionId }) else { return }
+        sessions[idx].audioRecording = recording
+        scheduleSave()
+    }
+
+    /// Delete the audio file for a session but keep the AudioRecording
+    /// record with endReason=.userDeleted so the review UI knows it once
+    /// existed. Practice data is untouched.
+    func deleteAudio(for sessionId: UUID) {
+        let url = AudioRecording.fileURL(for: sessionId)
+        try? FileManager.default.removeItem(at: url)
+        if let idx = sessions.firstIndex(where: { $0.id == sessionId }),
+           var rec = sessions[idx].audioRecording {
+            rec.endReason = .userDeleted
+            sessions[idx].audioRecording = rec
+            scheduleSave()
+        }
     }
 
     func switchModule(to newKind: ModuleKind, contextSegmentIds: [UUID] = []) {
@@ -250,6 +299,11 @@ final class AppState {
 
     func endSession(note: String? = nil) -> UUID? {
         guard let sessionId = currentSessionId else { return nil }
+        // Stop recording cleanly before we tear down session state. The
+        // recorder's onStopped callback fires and patches in durationSeconds.
+        if audioRecorder.isRecording {
+            audioRecorder.stop(reason: .sessionEnded)
+        }
         let now = Date()
         if let mIdx = sessionModules.firstIndex(where: { $0.id == currentModuleId }) {
             sessionModules[mIdx].endedAt = now
@@ -377,5 +431,7 @@ final class AppState {
         currentModuleId = nil
         currentDrill = nil
         try? persistence.deleteAll()
+        // Clear the audio directory too.
+        try? FileManager.default.removeItem(at: AudioRecording.recordingsDirectory)
     }
 }

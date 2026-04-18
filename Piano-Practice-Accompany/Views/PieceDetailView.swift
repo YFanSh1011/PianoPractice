@@ -71,8 +71,11 @@ struct PieceDetailView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 if sessionActiveForThisPiece {
-                    SessionIndicatorView(state: state) {
-                        showSessionControls = true
+                    HStack(spacing: 8) {
+                        RecordingIndicator(state: state)
+                        SessionIndicatorView(state: state) {
+                            showSessionControls = true
+                        }
                     }
                 } else if surface != .piece {
                     Button {
@@ -122,6 +125,17 @@ struct PieceDetailView: View {
             if let piece {
                 PieceMetaEditor(state: state, pieceId: piece.id)
             }
+        }
+        .alert("Recording stopped",
+               isPresented: Binding(
+                get: { state.pendingAudioAutoStopReason != nil },
+                set: { newValue in if !newValue { state.pendingAudioAutoStopReason = nil } }
+               )) {
+            Button("OK", role: .cancel) {
+                state.pendingAudioAutoStopReason = nil
+            }
+        } message: {
+            Text(autoStopMessage(for: state.pendingAudioAutoStopReason))
         }
         .confirmationDialog("Delete this piece?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
@@ -701,6 +715,15 @@ struct PieceDetailView: View {
         // be cleared next time the user enters adding mode or Piece mode.
         if let action = state.lastDrawnAction {
             selectedSegmentId = action.segmentId
+        }
+    }
+
+    private func autoStopMessage(for reason: RecordingEndReason?) -> String {
+        switch reason {
+        case .appBackgrounded: return "Audio recording ended because the app was backgrounded. The session continues."
+        case .interrupted: return "Audio recording ended due to an audio interruption. The session continues."
+        case .storageLow: return "Audio recording ended — not enough free space. The session continues."
+        default: return ""
         }
     }
 

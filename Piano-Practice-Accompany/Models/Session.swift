@@ -8,6 +8,9 @@ struct Session: Identifiable, Codable, Hashable {
     var moduleIds: [UUID] = []
     var attemptIds: [UUID] = []
     var note: String?
+    /// Nil if recording wasn't enabled or never started. Present from the
+    /// moment AVAudioRecorder reports success, updated on stop.
+    var audioRecording: AudioRecording?
 
     var durationSeconds: Int? {
         guard let endedAt else { return nil }
@@ -17,7 +20,7 @@ struct Session: Identifiable, Codable, Hashable {
     // MARK: - Codable: accept v1 (pieceIds[]) or v2 (pieceId).
 
     enum CodingKeys: String, CodingKey {
-        case id, pieceId, pieceIds, startedAt, endedAt, moduleIds, attemptIds, note
+        case id, pieceId, pieceIds, startedAt, endedAt, moduleIds, attemptIds, note, audioRecording
     }
 
     init(id: UUID = UUID(),
@@ -26,7 +29,8 @@ struct Session: Identifiable, Codable, Hashable {
          endedAt: Date? = nil,
          moduleIds: [UUID] = [],
          attemptIds: [UUID] = [],
-         note: String? = nil) {
+         note: String? = nil,
+         audioRecording: AudioRecording? = nil) {
         self.id = id
         self.pieceId = pieceId
         self.startedAt = startedAt
@@ -34,6 +38,7 @@ struct Session: Identifiable, Codable, Hashable {
         self.moduleIds = moduleIds
         self.attemptIds = attemptIds
         self.note = note
+        self.audioRecording = audioRecording
     }
 
     init(from decoder: Decoder) throws {
@@ -45,8 +50,6 @@ struct Session: Identifiable, Codable, Hashable {
                   let first = list.first {
             self.pieceId = first
         } else {
-            // No piece reference in legacy data — fall back to a zero UUID so
-            // migration can still load. Callers filter dangling sessions.
             self.pieceId = UUID()
         }
         self.startedAt = try c.decode(Date.self, forKey: .startedAt)
@@ -54,6 +57,7 @@ struct Session: Identifiable, Codable, Hashable {
         self.moduleIds = try c.decodeIfPresent([UUID].self, forKey: .moduleIds) ?? []
         self.attemptIds = try c.decodeIfPresent([UUID].self, forKey: .attemptIds) ?? []
         self.note = try c.decodeIfPresent(String.self, forKey: .note)
+        self.audioRecording = try c.decodeIfPresent(AudioRecording.self, forKey: .audioRecording)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -65,5 +69,6 @@ struct Session: Identifiable, Codable, Hashable {
         try c.encode(moduleIds, forKey: .moduleIds)
         try c.encode(attemptIds, forKey: .attemptIds)
         try c.encodeIfPresent(note, forKey: .note)
+        try c.encodeIfPresent(audioRecording, forKey: .audioRecording)
     }
 }

@@ -153,6 +153,28 @@ struct PianoPracticeAccompanyTests {
         #expect(summary.rationale.contains("Ready to advance"))
     }
 
+    @MainActor
+    @Test func deleteAudioMarksRecordWithoutWipingPracticeData() {
+        let state = AppState(skipLoad: true)
+        let piece = Piece(name: "P", pdfFilename: "x.pdf", createdAt: Date())
+        state.addPiece(piece)
+        state.startSession(pieceId: piece.id, initialKind: .freePractice)
+        let sid = state.currentSessionId!
+        state.applyAudioRecording(
+            AudioRecording(startedAt: Date().addingTimeInterval(-60),
+                           endedAt: Date(),
+                           durationSeconds: 60,
+                           endReason: .sessionEnded),
+            to: sid
+        )
+        #expect(state.session(for: sid)?.audioRecording?.endReason == .sessionEnded)
+
+        state.deleteAudio(for: sid)
+        #expect(state.session(for: sid)?.audioRecording?.endReason == .userDeleted)
+        #expect(state.session(for: sid)?.pieceId == piece.id)
+        #expect(state.modules(for: sid).count == 1)
+    }
+
     @Test func sessionDecodesV1PieceIdsField() throws {
         let pieceId = UUID()
         let sessionId = UUID()

@@ -6,6 +6,7 @@ struct SessionSummaryView: View {
     @Bindable var state: AppState
     let sessionId: UUID
     @State private var noteDraft: String = ""
+    @State private var showReview = false
 
     private var session: Session? { state.session(for: sessionId) }
 
@@ -38,11 +39,17 @@ struct SessionSummaryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     header
+                    if hasAudio {
+                        listenButton
+                    }
                     timeline
                     highlights
                     notesSection
                 }
                 .padding()
+            }
+            .sheet(isPresented: $showReview) {
+                SessionReviewView(state: state, sessionId: sessionId)
             }
             .navigationTitle("Session complete")
             .navigationBarTitleDisplayMode(.inline)
@@ -58,6 +65,22 @@ struct SessionSummaryView: View {
                 noteDraft = session?.note ?? ""
             }
         }
+    }
+
+    private var hasAudio: Bool {
+        AudioRecording.fileExists(for: sessionId, recording: session?.audioRecording)
+    }
+
+    private var listenButton: some View {
+        Button {
+            showReview = true
+        } label: {
+            Label("Listen to this session", systemImage: "play.circle.fill")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.regular)
     }
 
     private var header: some View {

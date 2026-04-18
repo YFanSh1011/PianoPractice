@@ -9,6 +9,8 @@ struct DashboardPanelView: View {
     @Binding var selectedSegmentId: UUID?
     let onStartAdHocDrill: (Segment) -> Void
 
+    @State private var reviewSessionId: UUID?
+
     private var sortedSegments: [Segment] {
         GeometricSort.sortedForDisplay(pieceSegments: state.segments(for: piece.id))
     }
@@ -49,8 +51,23 @@ struct DashboardPanelView: View {
                         }
                     }
                 }
+                PastSessionsSection(state: state, pieceId: piece.id) { sid in
+                    reviewSessionId = sid
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
             }
         }
+        .sheet(item: Binding(
+            get: { reviewSessionId.map { PastSessionRef(id: $0) } },
+            set: { reviewSessionId = $0?.id }
+        )) { ref in
+            SessionReviewView(state: state, sessionId: ref.id)
+        }
+    }
+
+    private struct PastSessionRef: Identifiable {
+        let id: UUID
     }
 
     private var emptyState: some View {

@@ -13,16 +13,12 @@ enum PieceSurface: Equatable {
     /// full-screen drill / run-through covers live above this.
     case session
 
-    /// Explicit piece-browsing surface — swipeable gallery of segments
-    /// with full editable config, and a sub-mode for drawing new segments.
-    case piece
 }
 
 extension AppState {
-    /// Compute the current surface for a piece. Piece takes precedence over
-    /// session (if the user is somehow in both, which shouldn't happen).
+    /// Compute the current surface for a piece. Dashboard is the unified
+    /// view; drawing is just a transient local mode on the view itself.
     func surface(for pieceId: UUID) -> PieceSurface {
-        if browsingPieceId == pieceId { return .piece }
         if let session = currentSession, session.pieceId == pieceId { return .session }
         return .dashboard
     }

@@ -75,9 +75,9 @@ final class AppState {
 
     // UI state — not persisted
     var selectedPieceId: UUID?
-    /// Set while the user is in the explicit Piece surface for a piece
-    /// (swipeable segment gallery + config pane, with an add sub-mode).
-    /// Clearing it returns to Dashboard.
+    /// Deprecated — the separate Piece surface has been consolidated into
+    /// Dashboard. Retained only so old tests and any lingering callers
+    /// still compile; it no longer gates any UI.
     var browsingPieceId: UUID?
     var segmentationModeActive: Bool = false
     var segmentationReturnKind: ModuleKind?  // module to return to after Done

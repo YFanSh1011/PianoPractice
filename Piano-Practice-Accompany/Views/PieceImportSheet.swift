@@ -197,8 +197,8 @@ struct PieceImportSheet: View {
                 createdAt: Date()
             )
             piece.beatsPerMeasure = beatsPerMeasure
-            if hasTotalBars, totalBars > 0 {
-                piece.totalBars = totalBars
+            if hasTotalBars {
+                piece.totalBars = max(0, totalBars)
             }
             state.addPiece(piece)
             state.selectedPieceId = piece.id

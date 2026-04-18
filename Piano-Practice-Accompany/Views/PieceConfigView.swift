@@ -85,8 +85,11 @@ struct PieceConfigView: View {
                 state.updatePiece(p)
             }
         )
+        // Use nil vs non-nil semantics — totalBars = 0 means "toggled on
+        // but not yet filled in." The displayed BarNumberField shows "—"
+        // for 0 and the user types their number.
         let hasBars = Binding(
-            get: { (piece.totalBars ?? 0) > 0 },
+            get: { piece.totalBars != nil },
             set: { new in
                 var p = piece
                 p.totalBars = new ? (p.totalBars ?? 0) : nil
@@ -97,7 +100,7 @@ struct PieceConfigView: View {
             get: { piece.totalBars ?? 0 },
             set: { new in
                 var p = piece
-                p.totalBars = new > 0 ? new : nil
+                p.totalBars = max(0, new)
                 state.updatePiece(p)
             }
         )
@@ -133,7 +136,7 @@ struct PieceConfigView: View {
                             .font(PPFont.body)
                     }
                     .tint(.ppAccent)
-                    if (piece.totalBars ?? 0) > 0 || hasBars.wrappedValue {
+                    if hasBars.wrappedValue {
                         HStack {
                             Spacer()
                             BarNumberField(value: bars)

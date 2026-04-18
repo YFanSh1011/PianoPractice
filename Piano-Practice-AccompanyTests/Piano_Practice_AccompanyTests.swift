@@ -100,19 +100,13 @@ struct PianoPracticeAccompanyTests {
         #expect(module?.endedAt != nil)
     }
 
-    @Test func surfaceDerivationRespectsEditOverSession() {
+    @Test func surfaceDerivationDashboardVsSession() {
         let state = AppState(skipLoad: true)
         let piece = Piece(name: "P", pdfFilename: "x.pdf", createdAt: Date())
         state.addPiece(piece)
         #expect(state.surface(for: piece.id) == .dashboard)
 
         state.startSession(pieceId: piece.id, initialKind: .freePractice)
-        #expect(state.surface(for: piece.id) == .session)
-
-        state.browsingPieceId = piece.id
-        #expect(state.surface(for: piece.id) == .piece)
-
-        state.browsingPieceId = nil
         #expect(state.surface(for: piece.id) == .session)
 
         _ = state.endSession()

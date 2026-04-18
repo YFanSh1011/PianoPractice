@@ -72,7 +72,8 @@ struct PieceMetaEditor: View {
             targetTempo = piece.detectedTempo ?? 120
         }
         beatsPerMeasure = piece.beatsPerMeasure ?? 4
-        if let t = piece.totalBars, t > 0 {
+        // nil vs non-nil: totalBars = 0 counts as "on but unset".
+        if let t = piece.totalBars {
             totalBars = t
             hasTotalBars = true
         } else {
@@ -88,7 +89,7 @@ struct PieceMetaEditor: View {
         piece.composer = comp.isEmpty ? nil : comp
         piece.targetTempo = hasTargetTempo ? targetTempo : nil
         piece.beatsPerMeasure = beatsPerMeasure
-        piece.totalBars = (hasTotalBars && totalBars > 0) ? totalBars : nil
+        piece.totalBars = hasTotalBars ? max(0, totalBars) : nil
         state.updatePiece(piece)
         dismiss()
     }

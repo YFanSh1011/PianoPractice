@@ -100,6 +100,59 @@ struct PianoPracticeAccompanyTests {
         #expect(module?.endedAt != nil)
     }
 
+    @Test func surfaceDerivationRespectsEditOverSession() {
+        let state = AppState(skipLoad: true)
+        let piece = Piece(name: "P", pdfFilename: "x.pdf", createdAt: Date())
+        state.addPiece(piece)
+        #expect(state.surface(for: piece.id) == .dashboard)
+
+        state.startSession(pieceId: piece.id, initialKind: .freePractice)
+        #expect(state.surface(for: piece.id) == .session)
+
+        state.editingPieceId = piece.id
+        #expect(state.surface(for: piece.id) == .edit)
+
+        state.editingPieceId = nil
+        #expect(state.surface(for: piece.id) == .session)
+
+        _ = state.endSession()
+        #expect(state.surface(for: piece.id) == .dashboard)
+    }
+
+    @Test func segmentStatsMarksReadyToAdvance() {
+        let state = AppState(skipLoad: true)
+        let piece = Piece(name: "P", pdfFilename: "x.pdf", targetTempo: 120, createdAt: Date())
+        state.addPiece(piece)
+        let segment = Segment(
+            pieceId: piece.id,
+            bounds: [SegmentBounds(pageIndex: 0, rect: .init(x: 0, y: 0, width: 100, height: 50))],
+            name: "Bars 1-4",
+            targetTempo: 80,
+            finalTargetTempo: 120,
+            currentTempo: 80,
+            createdAt: Date()
+        )
+        state.addSegment(segment)
+        state.startSession(pieceId: piece.id, initialKind: .guidedPractice)
+        // Log 3 clean attempts at 80 BPM
+        for _ in 0..<3 {
+            let attempt = Attempt(
+                segmentId: segment.id,
+                sessionId: state.currentSessionId!,
+                startedAt: Date(),
+                mode: .rep,
+                tempo: 80,
+                repResults: [.clean, .clean, .clean, .clean, .clean],
+                consecutiveCleanCount: 5
+            )
+            state.addAttempt(attempt)
+        }
+        let summary = SegmentStats.summary(for: state.segment(for: segment.id)!,
+                                            piece: piece,
+                                            allAttempts: state.attempts)
+        #expect(summary.rationale.contains("Ready to advance"))
+    }
+
     @Test func sessionDecodesV1PieceIdsField() throws {
         let pieceId = UUID()
         let sessionId = UUID()

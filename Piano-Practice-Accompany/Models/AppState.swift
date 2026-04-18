@@ -75,6 +75,10 @@ final class AppState {
 
     // UI state — not persisted
     var selectedPieceId: UUID?
+    /// Set while the user is in the explicit Edit surface for a piece.
+    /// When non-nil and equal to selectedPieceId, PieceDetailView renders
+    /// the segmentation UI. Clearing it returns to Dashboard.
+    var editingPieceId: UUID?
     var segmentationModeActive: Bool = false
     var segmentationReturnKind: ModuleKind?  // module to return to after Done
     var activeExtensionSegmentId: UUID?

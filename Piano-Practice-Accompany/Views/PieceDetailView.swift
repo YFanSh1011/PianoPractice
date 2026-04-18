@@ -6,24 +6,24 @@ struct PieceDetailView: View {
     let pieceId: UUID
 
     @State private var selectedSegmentId: UUID?
+    @State private var editSheetSegmentId: UUID?
     @State private var showStartSession = false
     @State private var showSessionControls = false
     @State private var showSegmentationReturnPrompt = false
     @State private var showDeleteConfirm = false
     @State private var showMetaEditor = false
-    @State private var barBannerDismissed = false
     @State private var fallbackSegmentIndex: Int = 1
-
-    private var sessionActiveForThisPiece: Bool {
-        guard let session = state.currentSession else { return false }
-        return session.pieceId == pieceId
-    }
 
     private var piece: Piece? { state.piece(for: pieceId) }
     private var segments: [Segment] { state.segments(for: pieceId) }
-    private var sortedSegments: [Segment] {
-        GeometricSort.sortedForDisplay(pieceSegments: segments)
+
+    private var surface: PieceSurface { state.surface(for: pieceId) }
+
+    private var sessionActiveForThisPiece: Bool {
+        state.currentSession?.pieceId == pieceId
     }
+
+    private var drawingEnabled: Bool { surface == .edit }
 
     var body: some View {
         Group {
@@ -32,7 +32,7 @@ struct PieceDetailView: View {
                     pdfSide(piece: piece)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     Divider()
-                    panelSide(piece: piece)
+                    rightPane(piece: piece)
                         .frame(width: 340)
                         .background(Color(.systemBackground))
                 }
@@ -44,6 +44,9 @@ struct PieceDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
+                    if surface == .edit {
+                        exitEditMode()
+                    }
                     state.selectedPieceId = nil
                 } label: {
                     Label("Library", systemImage: "chevron.backward")
@@ -55,11 +58,14 @@ struct PieceDetailView: View {
                     .lineLimit(1)
             }
             ToolbarItem(placement: .topBarTrailing) {
+                surfaceToolbarLeading
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 if sessionActiveForThisPiece {
                     SessionIndicatorView(state: state) {
                         showSessionControls = true
                     }
-                } else {
+                } else if surface != .edit {
                     Button {
                         showStartSession = true
                     } label: {
@@ -97,9 +103,9 @@ struct PieceDetailView: View {
             .presentationDetents([.medium])
         }
         .sheet(item: Binding(get: {
-            selectedSegmentId.flatMap { id in segments.first(where: { $0.id == id }) }
+            editSheetSegmentId.flatMap { id in state.segment(for: id) }
         }, set: { seg in
-            selectedSegmentId = seg?.id
+            editSheetSegmentId = seg?.id
         })) { segment in
             SegmentDetailSheet(state: state, segmentId: segment.id)
         }
@@ -112,6 +118,7 @@ struct PieceDetailView: View {
             Button("Delete", role: .destructive) {
                 let id = pieceId
                 state.selectedPieceId = nil
+                state.editingPieceId = nil
                 state.deletePiece(id: id)
             }
             Button("Cancel", role: .cancel) {}
@@ -120,16 +127,42 @@ struct PieceDetailView: View {
         }
     }
 
+    @ViewBuilder
+    private var surfaceToolbarLeading: some View {
+        if surface == .edit {
+            Button {
+                exitEditMode()
+            } label: {
+                Label("Done", systemImage: "checkmark")
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        } else {
+            Button {
+                enterEditMode()
+            } label: {
+                Label("Edit segments", systemImage: "pencil")
+            }
+        }
+    }
+
+    // MARK: - PDF side
+
     private func pdfSide(piece: Piece) -> some View {
         ZStack(alignment: .top) {
             PDFReaderView(
                 pdfFilename: piece.pdfFilename,
                 segments: segments,
                 selectedSegmentId: selectedSegmentId,
-                drawingEnabled: state.segmentationModeActive,
+                drawingEnabled: drawingEnabled,
                 extendingSegmentId: state.activeExtensionSegmentId,
                 onTapSegment: { id in
                     selectedSegmentId = id
+                    // Open the detail sheet only in Edit surface. Dashboard /
+                    // Session just select the segment inline.
+                    if surface == .edit {
+                        editSheetSegmentId = id
+                    }
                 },
                 onRectangleDrawn: { pageIndex, rect in
                     handleDrawnRectangle(pageIndex: pageIndex, rect: rect, piece: piece)
@@ -137,9 +170,9 @@ struct PieceDetailView: View {
             )
             .background(Color(.secondarySystemBackground))
 
-            if state.segmentationModeActive {
+            if surface == .edit {
                 VStack(spacing: 10) {
-                    segmentationBanner
+                    editBanner
                     if let action = state.lastDrawnAction {
                         lastDrawnToast(action: action)
                     }
@@ -149,7 +182,104 @@ struct PieceDetailView: View {
         }
     }
 
-    private var segmentationBanner: some View {
+    // MARK: - Right pane
+
+    @ViewBuilder
+    private func rightPane(piece: Piece) -> some View {
+        VStack(spacing: 0) {
+            if shouldShowTempoBanner(piece: piece) {
+                tempoBanner(piece: piece)
+            }
+            switch surface {
+            case .dashboard, .session:
+                dashboardRightPane(piece: piece)
+            case .edit:
+                editRightPane(piece: piece)
+            }
+        }
+    }
+
+    private func dashboardRightPane(piece: Piece) -> some View {
+        VStack(spacing: 0) {
+            if segments.isEmpty {
+                VStack(spacing: 10) {
+                    Spacer()
+                    Image(systemName: "rectangle.dashed")
+                        .font(.system(size: 36))
+                        .foregroundStyle(.tertiary)
+                    Text("No segments yet")
+                        .font(.headline)
+                    Text("Add segments to begin tracking progress.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 20)
+                    Button {
+                        enterEditMode()
+                    } label: {
+                        Label("Add segments", systemImage: "plus")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.regular)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 8)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                DashboardPanelView(
+                    state: state,
+                    piece: piece,
+                    surface: surface,
+                    selectedSegmentId: $selectedSegmentId,
+                    onStartAdHocDrill: startAdHocDrill
+                )
+            }
+        }
+    }
+
+    private func editRightPane(piece: Piece) -> some View {
+        VStack(spacing: 0) {
+            if segments.isEmpty {
+                VStack(spacing: 10) {
+                    Spacer()
+                    Image(systemName: "rectangle.dashed")
+                        .font(.system(size: 36))
+                        .foregroundStyle(.tertiary)
+                    Text("Draw a rectangle on the PDF to create your first segment.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 20)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    ForEach(GeometricSort.sortedForDisplay(pieceSegments: segments)) { segment in
+                        SegmentRowView(
+                            segment: segment,
+                            isChild: state.childrenOfMergedSegments(pieceId: pieceId).contains(segment.id),
+                            piece: piece,
+                            state: state,
+                            onTap: {
+                                selectedSegmentId = segment.id
+                                editSheetSegmentId = segment.id
+                            }
+                        )
+                        .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
+                    }
+                }
+                .listStyle(.plain)
+            }
+        }
+    }
+
+    // MARK: - Edit banner + toast
+
+    private var editBanner: some View {
         HStack(spacing: 12) {
             Image(systemName: state.activeExtensionSegmentId == nil
                   ? "rectangle.dashed"
@@ -160,14 +290,14 @@ struct PieceDetailView: View {
                      : extendingBannerText)
                     .font(.subheadline.weight(.medium))
                 Text(state.activeExtensionSegmentId == nil
-                     ? "Tap Done when finished. Use the toast below to extend the last segment."
+                     ? "One finger draws · two fingers pan · pinch to zoom"
                      : "Draw the next region for this segment.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
             Button {
-                finishSegmentationMode()
+                exitEditMode()
             } label: {
                 Text("Done").bold()
             }
@@ -180,31 +310,6 @@ struct PieceDetailView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator)))
         .shadow(radius: 2)
-    }
-
-    private func toggleSegmentationMode() {
-        if state.segmentationModeActive {
-            finishSegmentationMode()
-        } else {
-            // Entering segmentation. If a session is active and we're not
-            // already in segmentation module, switch modules atomically.
-            if sessionActiveForThisPiece, state.currentModule?.kind != .segmentation {
-                state.segmentationReturnKind = state.currentModule?.kind
-                state.switchModule(to: .segmentation)
-            }
-            state.segmentationModeActive = true
-        }
-    }
-
-    private func finishSegmentationMode() {
-        state.segmentationModeActive = false
-        state.activeExtensionSegmentId = nil
-        state.lastDrawnAction = nil
-        // If this was a session-scoped segmentation module, prompt for the
-        // next step. Otherwise it was ad-hoc editing outside a session.
-        if sessionActiveForThisPiece, state.currentModule?.kind == .segmentation {
-            showSegmentationReturnPrompt = true
-        }
     }
 
     private var extendingBannerText: String {
@@ -264,6 +369,7 @@ struct PieceDetailView: View {
         switch action {
         case .created(let id):
             state.deleteSegment(id: id)
+            if selectedSegmentId == id { selectedSegmentId = nil }
         case .extended(let id, let regionIndex):
             if var segment = state.segment(for: id),
                segment.bounds.indices.contains(regionIndex) {
@@ -279,26 +385,43 @@ struct PieceDetailView: View {
         state.activeExtensionSegmentId = nil
     }
 
-    @ViewBuilder
-    private func panelSide(piece: Piece) -> some View {
-        VStack(spacing: 0) {
-            if shouldShowTempoBanner(piece: piece) {
-                tempoBanner(piece: piece)
-            }
-            segmentsList(piece: piece)
-            Divider()
-            Button {
-                toggleSegmentationMode()
-            } label: {
-                Label(state.segmentationModeActive ? "Done" : "Create segments",
-                      systemImage: state.segmentationModeActive ? "checkmark" : "rectangle.dashed")
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-            }
-            .buttonStyle(.borderedProminent)
-            .padding(12)
+    // MARK: - Surface transitions
+
+    private func enterEditMode() {
+        // If a session is active on this piece and we're not already in a
+        // segmentation module, atomically switch the module so the session
+        // timeline reflects the segmentation work (§4.11 addendum).
+        if sessionActiveForThisPiece, state.currentModule?.kind != .segmentation {
+            state.segmentationReturnKind = state.currentModule?.kind
+            state.switchModule(to: .segmentation)
+        }
+        state.editingPieceId = pieceId
+        state.segmentationModeActive = true
+    }
+
+    private func exitEditMode() {
+        state.editingPieceId = nil
+        state.segmentationModeActive = false
+        state.activeExtensionSegmentId = nil
+        state.lastDrawnAction = nil
+        if sessionActiveForThisPiece, state.currentModule?.kind == .segmentation {
+            showSegmentationReturnPrompt = true
         }
     }
+
+    private func startAdHocDrill(segment: Segment) {
+        guard state.currentSession != nil else { return }
+        state.currentDrill = DrillState(
+            segmentId: segment.id,
+            mode: segment.defaultDrillMode,
+            tempo: segment.currentTempo
+        )
+        state.drillQueue = [segment.id]
+        state.drillIndex = 0
+        state.activeCover = .drill
+    }
+
+    // MARK: - Tempo banner (OCR)
 
     private func shouldShowTempoBanner(piece: Piece) -> Bool {
         piece.detectedTempo != nil
@@ -337,52 +460,12 @@ struct PieceDetailView: View {
         .background(Color(.secondarySystemBackground))
     }
 
-    private func segmentsList(piece: Piece) -> some View {
-        Group {
-            if sortedSegments.isEmpty {
-                VStack(spacing: 10) {
-                    Spacer()
-                    Image(systemName: "rectangle.dashed")
-                        .font(.system(size: 36))
-                        .foregroundStyle(.tertiary)
-                    Text("No segments yet")
-                        .font(.headline)
-                    Text("Tap \"Create segments\" and draw a rectangle around a passage.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 20)
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List {
-                    ForEach(sortedSegments) { segment in
-                        SegmentRowView(
-                            segment: segment,
-                            isChild: isChildOfMerged(segment),
-                            piece: piece,
-                            state: state,
-                            onTap: { selectedSegmentId = segment.id }
-                        )
-                        .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
-                    }
-                }
-                .listStyle(.plain)
-            }
-        }
-    }
-
-    private func isChildOfMerged(_ segment: Segment) -> Bool {
-        state.childrenOfMergedSegments(pieceId: pieceId).contains(segment.id)
-    }
+    // MARK: - Draw handling
 
     private func handleDrawnRectangle(pageIndex: Int, rect: CGRect, piece: Piece) {
-        guard state.segmentationModeActive else { return }
+        guard surface == .edit else { return }
         let bounds = SegmentBounds(pageIndex: pageIndex, rect: rect)
 
-        // If (and ONLY if) the user explicitly asked for an extension via the
-        // toast, append to that segment. One extension per opt-in.
         if let extendingId = state.activeExtensionSegmentId,
            var segment = state.segment(for: extendingId),
            segment.kind == .atomic {
@@ -401,7 +484,6 @@ struct PieceDetailView: View {
             return
         }
 
-        // Default: new rectangle → new atomic segment.
         let target = piece.targetTempo ?? 120
         let startingTempo = piece.targetTempo != nil ? max(40, target / 2) : 60
         let name = OCRService.nameForBounds([bounds], in: piece, fallbackIndex: fallbackSegmentIndex)

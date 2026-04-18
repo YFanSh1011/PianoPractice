@@ -5,6 +5,7 @@ struct SegmentRowView: View {
     let isChild: Bool
     let piece: Piece
     let state: AppState
+    var isSelected: Bool = false
     let onTap: () -> Void
 
     private var statusColor: Color {
@@ -52,6 +53,15 @@ struct SegmentRowView: View {
             .padding(.trailing, 8)
             .padding(.vertical, 6)
             .opacity(isChild ? 0.75 : 1)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(isSelected ? Color.accentColor.opacity(0.15) : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(isSelected ? Color.accentColor : Color.clear,
+                            lineWidth: isSelected ? 1 : 0)
+            )
         }
         .buttonStyle(.plain)
     }

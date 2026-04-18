@@ -170,21 +170,14 @@ struct DrillScreen: View {
                     Text(segment.name)
                         .font(.title3.bold())
                     HStack(spacing: 10) {
-                        Label("\(tempo)", systemImage: "metronome")
-                            .labelStyle(.titleAndIcon)
-                            .font(.title3.monospacedDigit())
+                        Image(systemName: "metronome")
                             .foregroundStyle(beatPulse ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(HierarchicalShapeStyle.primary))
                             .animation(.easeOut(duration: 0.1), value: beatPulse)
-                        if !hasStarted {
-                            HStack(spacing: 4) {
-                                Button { tempo = max(40, tempo - 5) } label: {
-                                    Image(systemName: "minus.circle.fill")
-                                }
-                                Button { tempo = min(240, tempo + 5) } label: {
-                                    Image(systemName: "plus.circle.fill")
-                                }
-                            }
-                            .font(.title3)
+                        if hasStarted {
+                            Text("\(tempo) BPM")
+                                .font(.title3.monospacedDigit().weight(.semibold))
+                        } else {
+                            TempoField(value: $tempo)
                         }
                     }
                 }

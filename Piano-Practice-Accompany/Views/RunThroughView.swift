@@ -72,12 +72,8 @@ struct RunThroughView: View {
             Text("Run-through")
                 .font(.headline)
             Spacer()
-            HStack(spacing: 4) {
-                Button { tempo = max(40, tempo - 5) } label: { Image(systemName: "minus.circle.fill") }
-                Text("\(tempo) BPM")
-                    .font(.body.monospacedDigit())
-                    .frame(minWidth: 72)
-                Button { tempo = min(240, tempo + 5) } label: { Image(systemName: "plus.circle.fill") }
+            HStack(spacing: 10) {
+                TempoField(value: $tempo)
                 Button {
                     if metronomeRunning {
                         metronome.stop()
@@ -88,10 +84,9 @@ struct RunThroughView: View {
                     }
                 } label: {
                     Image(systemName: metronomeRunning ? "metronome.fill" : "metronome")
+                        .font(.title3)
                 }
-                .padding(.leading, 6)
             }
-            .font(.title3)
         }
         .padding()
     }

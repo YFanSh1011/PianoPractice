@@ -57,7 +57,9 @@ struct SegmentDetailSheet: View {
                         state.updateSegment(s)
                     }
                 )
-                Stepper("Target tempo: \(segment.targetTempo) BPM", value: target, in: 40...240)
+                LabeledContent("Target tempo") {
+                    TempoField(value: target)
+                }
 
                 let finalTempo = Binding(
                     get: { segment.finalTargetTempo ?? (piece.targetTempo ?? 120) },
@@ -67,8 +69,9 @@ struct SegmentDetailSheet: View {
                         state.updateSegment(s)
                     }
                 )
-                Stepper("Final target: \(segment.finalTargetTempo ?? (piece.targetTempo ?? 120)) BPM",
-                        value: finalTempo, in: 40...240)
+                LabeledContent("Final target") {
+                    TempoField(value: finalTempo)
+                }
 
                 LabeledContent("Current working tempo") {
                     Text("\(segment.currentTempo) BPM")
@@ -78,6 +81,66 @@ struct SegmentDetailSheet: View {
                 LabeledContent("Status") {
                     Text(segment.status.rawValue.capitalized)
                         .foregroundStyle(statusColor(segment.status))
+                }
+            }
+
+            Section("Bar range (optional)") {
+                let start = Binding(
+                    get: { segment.barStart ?? 0 },
+                    set: { new in
+                        var s = segment
+                        s.barStart = new == 0 ? nil : new
+                        state.updateSegment(s)
+                    }
+                )
+                let end = Binding(
+                    get: { segment.barEnd ?? 0 },
+                    set: { new in
+                        var s = segment
+                        s.barEnd = new == 0 ? nil : new
+                        state.updateSegment(s)
+                    }
+                )
+                HStack {
+                    Text("Start bar")
+                    Spacer()
+                    BarNumberField(value: start)
+                }
+                HStack {
+                    Text("End bar")
+                    Spacer()
+                    BarNumberField(value: end)
+                }
+                if let s = segment.barStart, let e = segment.barEnd, s > 0, e > 0 {
+                    Button {
+                        var seg = segment
+                        seg.name = s == e ? "Bar \(s)" : "Bars \(s)-\(e)"
+                        state.updateSegment(seg)
+                    } label: {
+                        Label("Rename segment to \"Bars \(s)-\(e)\"",
+                              systemImage: "text.badge.checkmark")
+                    }
+                }
+            }
+
+            Section("Time signature") {
+                let pieceBeats = piece.beatsPerMeasure ?? 4
+                let override = Binding(
+                    get: { segment.beatsPerMeasureOverride ?? 0 },
+                    set: { new in
+                        var s = segment
+                        s.beatsPerMeasureOverride = new == 0 ? nil : new
+                        state.updateSegment(s)
+                    }
+                )
+                LabeledContent("Piece default") {
+                    Text("\(pieceBeats) beats/measure")
+                        .foregroundStyle(.secondary)
+                }
+                HStack {
+                    Text("Override")
+                    Spacer()
+                    BeatsPerMeasurePicker(value: override, includeUnset: true)
                 }
             }
 

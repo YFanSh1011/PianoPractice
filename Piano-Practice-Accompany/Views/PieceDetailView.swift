@@ -390,6 +390,10 @@ struct PieceDetailView: View {
             segment.name = OCRService.nameForBounds(segment.bounds,
                                                     in: piece,
                                                     fallbackIndex: fallbackSegmentIndex)
+            if let (bs, be) = OCRService.barRange(for: segment.bounds, in: piece) {
+                segment.barStart = bs
+                segment.barEnd = be
+            }
             state.updateSegment(segment)
             state.lastDrawnAction = .extended(segmentId: segment.id,
                                               regionIndex: segment.bounds.count - 1)
@@ -401,9 +405,10 @@ struct PieceDetailView: View {
         let target = piece.targetTempo ?? 120
         let startingTempo = piece.targetTempo != nil ? max(40, target / 2) : 60
         let name = OCRService.nameForBounds([bounds], in: piece, fallbackIndex: fallbackSegmentIndex)
+        let detectedRange = OCRService.barRange(for: [bounds], in: piece)
         fallbackSegmentIndex += 1
 
-        let segment = Segment(
+        var segment = Segment(
             pieceId: piece.id,
             bounds: [bounds],
             name: name,
@@ -412,6 +417,10 @@ struct PieceDetailView: View {
             currentTempo: startingTempo,
             createdAt: Date()
         )
+        if let (bs, be) = detectedRange {
+            segment.barStart = bs
+            segment.barEnd = be
+        }
         state.addSegment(segment)
         state.lastDrawnAction = .created(segmentId: segment.id)
         state.activeExtensionSegmentId = nil

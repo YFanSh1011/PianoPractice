@@ -9,6 +9,7 @@ struct PieceMetaEditor: View {
     @State private var composer: String = ""
     @State private var targetTempo: Int = 120
     @State private var hasTargetTempo: Bool = false
+    @State private var beatsPerMeasure: Int = 4
 
     var body: some View {
         NavigationStack {
@@ -20,8 +21,18 @@ struct PieceMetaEditor: View {
                 Section("Target tempo") {
                     Toggle("Set a target tempo", isOn: $hasTargetTempo)
                     if hasTargetTempo {
-                        Stepper("\(targetTempo) BPM", value: $targetTempo, in: 40...240)
+                        LabeledContent("Tempo") {
+                            TempoField(value: $targetTempo)
+                        }
                     }
+                }
+                Section("Time signature") {
+                    LabeledContent("Beats per measure") {
+                        BeatsPerMeasurePicker(value: $beatsPerMeasure, includeUnset: false)
+                    }
+                    Text("Segments can override this if a section is in a different time signature.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Piece info")
@@ -50,6 +61,7 @@ struct PieceMetaEditor: View {
             hasTargetTempo = false
             targetTempo = piece.detectedTempo ?? 120
         }
+        beatsPerMeasure = piece.beatsPerMeasure ?? 4
     }
 
     private func save() {
@@ -58,6 +70,7 @@ struct PieceMetaEditor: View {
         let comp = composer.trimmingCharacters(in: .whitespaces)
         piece.composer = comp.isEmpty ? nil : comp
         piece.targetTempo = hasTargetTempo ? targetTempo : nil
+        piece.beatsPerMeasure = beatsPerMeasure
         state.updatePiece(piece)
         dismiss()
     }

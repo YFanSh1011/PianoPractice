@@ -20,4 +20,8 @@ struct Piece: Identifiable, Codable, Hashable {
     var detectedTempoAccepted: Bool = false
     var detectedTempoDismissed: Bool = false
     var barNumberMap: [BarNumberMapEntry] = []
+
+    /// Top number of the time signature — how many beats per measure (e.g., 4
+    /// for 4/4, 3 for 3/4). Optional; nil falls back to 4.
+    var beatsPerMeasure: Int?
 }

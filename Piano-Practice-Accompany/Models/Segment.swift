@@ -48,4 +48,21 @@ struct Segment: Identifiable, Codable, Hashable {
     var status: SegmentStatus = .active
     var createdAt: Date
     var lastPracticedAt: Date?
+
+    /// Optional user-entered bar range. Independent of the segment's name —
+    /// the user can rename the segment without disturbing these numbers.
+    var barStart: Int?
+    var barEnd: Int?
+
+    /// Override the piece's beats-per-measure if this segment is in a
+    /// different time signature.
+    var beatsPerMeasureOverride: Int?
+}
+
+extension Segment {
+    /// Resolve beats-per-measure against the piece, with segment override,
+    /// falling back to 4/4 when nothing is set.
+    func effectiveBeatsPerMeasure(piece: Piece?) -> Int {
+        beatsPerMeasureOverride ?? piece?.beatsPerMeasure ?? 4
+    }
 }

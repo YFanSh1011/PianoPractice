@@ -112,9 +112,9 @@ enum OCRService {
 
     // MARK: - Naming helper
 
-    static func nameForBounds(_ bounds: [SegmentBounds],
-                              in piece: Piece,
-                              fallbackIndex: Int) -> String {
+    /// Returns the min/max bar numbers detected within the given bounds by
+    /// OCR, or nil if the bar map has no matches.
+    static func barRange(for bounds: [SegmentBounds], in piece: Piece) -> (Int, Int)? {
         var nums: [Int] = []
         for b in bounds {
             let pad: CGFloat = 20
@@ -126,11 +126,15 @@ enum OCRService {
                 }
             }
         }
-        if let minNum = nums.min(), let maxNum = nums.max() {
-            if minNum == maxNum {
-                return "Bar \(minNum)"
-            }
-            return "Bars \(minNum)-\(maxNum)"
+        guard let minNum = nums.min(), let maxNum = nums.max() else { return nil }
+        return (minNum, maxNum)
+    }
+
+    static func nameForBounds(_ bounds: [SegmentBounds],
+                              in piece: Piece,
+                              fallbackIndex: Int) -> String {
+        if let (minNum, maxNum) = barRange(for: bounds, in: piece) {
+            return minNum == maxNum ? "Bar \(minNum)" : "Bars \(minNum)-\(maxNum)"
         }
         let firstPage = bounds.first?.pageIndex ?? 0
         return "Page \(firstPage + 1) segment \(fallbackIndex)"

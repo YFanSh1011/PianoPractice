@@ -10,6 +10,8 @@ struct PieceMetaEditor: View {
     @State private var targetTempo: Int = 120
     @State private var hasTargetTempo: Bool = false
     @State private var beatsPerMeasure: Int = 4
+    @State private var hasTotalBars: Bool = false
+    @State private var totalBars: Int = 0
 
     var body: some View {
         NavigationStack {
@@ -33,6 +35,14 @@ struct PieceMetaEditor: View {
                     Text("Segments can override this if a section is in a different time signature.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+                Section("Total bars") {
+                    Toggle("I know the total bar count", isOn: $hasTotalBars)
+                    if hasTotalBars {
+                        LabeledContent("Bars") {
+                            BarNumberField(value: $totalBars)
+                        }
+                    }
                 }
             }
             .navigationTitle("Piece info")
@@ -62,6 +72,13 @@ struct PieceMetaEditor: View {
             targetTempo = piece.detectedTempo ?? 120
         }
         beatsPerMeasure = piece.beatsPerMeasure ?? 4
+        if let t = piece.totalBars, t > 0 {
+            totalBars = t
+            hasTotalBars = true
+        } else {
+            hasTotalBars = false
+            totalBars = 0
+        }
     }
 
     private func save() {
@@ -71,6 +88,7 @@ struct PieceMetaEditor: View {
         piece.composer = comp.isEmpty ? nil : comp
         piece.targetTempo = hasTargetTempo ? targetTempo : nil
         piece.beatsPerMeasure = beatsPerMeasure
+        piece.totalBars = (hasTotalBars && totalBars > 0) ? totalBars : nil
         state.updatePiece(piece)
         dismiss()
     }

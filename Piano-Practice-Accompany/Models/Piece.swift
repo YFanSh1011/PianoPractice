@@ -24,4 +24,9 @@ struct Piece: Identifiable, Codable, Hashable {
     /// Top number of the time signature — how many beats per measure (e.g., 4
     /// for 4/4, 3 for 3/4). Optional; nil falls back to 4.
     var beatsPerMeasure: Int?
+
+    /// Total number of bars in the piece — optional piece-level stat the
+    /// user can enter manually to track progress ("I've segmented 40 of 120
+    /// bars"). Nil if unknown.
+    var totalBars: Int?
 }

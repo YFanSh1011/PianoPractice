@@ -298,7 +298,9 @@ struct PieceInfoCard: View {
                 infoRow(label: "Target tempo", value: targetTempoText)
                 infoRow(label: "Beats/measure", value: "\(beatsPerMeasure)")
                 infoRow(label: "Sections", value: "\(segmentCount)")
-                if let total = totalBarCount {
+                if let declared = piece.totalBars, declared > 0 {
+                    infoRow(label: "Total bars", value: "\(declared)")
+                } else if let total = totalBarCount {
                     infoRow(label: "Bar count (from sections)", value: "~\(total)")
                 }
             }

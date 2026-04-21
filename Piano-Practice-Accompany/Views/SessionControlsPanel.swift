@@ -6,6 +6,7 @@ struct SessionControlsPanel: View {
     @Bindable var state: AppState
     let onDismiss: () -> Void
     @State private var showEndConfirm = false
+    private let metronome: MetronomeSettings = .shared
 
     private var session: Session? { state.currentSession }
     private var module: SessionModule? { state.currentModule }
@@ -31,6 +32,9 @@ struct SessionControlsPanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     currentStateCard
+                    if session != nil {
+                        metronomeVolumeSection
+                    }
                     switchModuleSection
                     endSessionButton
                 }
@@ -80,6 +84,31 @@ struct SessionControlsPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var metronomeVolumeSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Metronome volume")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Image(systemName: "speaker.fill")
+                    .foregroundStyle(.secondary)
+                Slider(
+                    value: Binding(
+                        get: { Double(metronome.volume) },
+                        set: { metronome.volume = Float(max(0, min(1, $0))) }
+                    ),
+                    in: 0...1
+                )
+                Image(systemName: "speaker.wave.3.fill")
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color(.secondarySystemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
     }
 
     private var switchModuleSection: some View {

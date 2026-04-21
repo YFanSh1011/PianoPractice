@@ -6,17 +6,27 @@ import UIKit
 /// SegmentHighlightPage to draw the focus rectangle directly into the
 /// page's native render cycle — PDFKit handles scroll / zoom / rotation
 /// with no custom coordinate tracking.
+///
+/// Multi-region segments: pass the full `allRegions` list so every
+/// rectangle is drawn simultaneously. `pageIndex` + `focusRect` drive
+/// which region the view scrolls to center on (typically the current
+/// chevron target); they also serve as the sole highlight when
+/// `allRegions` is empty (single-region / legacy callers).
 struct FocusedPDFView: UIViewRepresentable {
     let pdfFilename: String
     let pageIndex: Int
     let focusRect: CGRect
+    var allRegions: [SegmentBounds] = []
 
     func makeUIView(context: Context) -> FocusedPDFContainer {
         FocusedPDFContainer()
     }
 
     func updateUIView(_ view: FocusedPDFContainer, context: Context) {
-        view.load(filename: pdfFilename, pageIndex: pageIndex, focusRect: focusRect)
+        view.load(filename: pdfFilename,
+                  pageIndex: pageIndex,
+                  focusRect: focusRect,
+                  allRegions: allRegions)
     }
 }
 
@@ -25,6 +35,7 @@ final class FocusedPDFContainer: UIView {
     private var currentFilename: String?
     private var currentPageIndex: Int?
     private var currentRect: CGRect?
+    private var currentRegions: [SegmentBounds] = []
 
     private let pageDelegate = SegmentHighlightDocumentDelegate()
     private let focusSegmentId = UUID()  // stable sentinel; content of hit-test doesn't matter here
@@ -61,9 +72,15 @@ final class FocusedPDFContainer: UIView {
         addGestureRecognizer(doubleTap)
     }
 
-    func load(filename: String, pageIndex: Int, focusRect: CGRect) {
+    func load(filename: String,
+              pageIndex: Int,
+              focusRect: CGRect,
+              allRegions: [SegmentBounds]) {
         let needsReload = (currentFilename != filename)
-        let needsRefocus = needsReload || currentPageIndex != pageIndex || currentRect != focusRect
+        let needsRefocus = needsReload
+            || currentPageIndex != pageIndex
+            || currentRect != focusRect
+            || currentRegions != allRegions
         if needsReload {
             let url = PDFFileManager.shared.url(for: filename)
             let doc = PDFDocument(url: url)
@@ -74,6 +91,7 @@ final class FocusedPDFContainer: UIView {
         if needsRefocus {
             currentPageIndex = pageIndex
             currentRect = focusRect
+            currentRegions = allRegions
             refreshHighlight()
             DispatchQueue.main.async { [weak self] in
                 self?.focus()
@@ -107,8 +125,29 @@ final class FocusedPDFContainer: UIView {
                 page.overlays = []
             }
         }
-        // Apply the single focus overlay to the target page.
-        if let page = doc.page(at: idx) as? SegmentHighlightPage {
+        // Draw every region of the active segment so multi-region
+        // phrases appear as one unit (see edit-mode pattern in
+        // PDFReaderView.syncPageOverlays). All regions use the same
+        // color / weight — current-region emphasis is handled by the
+        // scroll target in `focus()`, not by visual dimming.
+        if !currentRegions.isEmpty {
+            for bounds in currentRegions {
+                guard bounds.pageIndex >= 0,
+                      bounds.pageIndex < doc.pageCount,
+                      let page = doc.page(at: bounds.pageIndex) as? SegmentHighlightPage else {
+                    continue
+                }
+                page.overlays.append(
+                    SegmentHighlightPage.Overlay(
+                        segmentId: focusSegmentId,
+                        rect: bounds.rect,
+                        color: .systemBlue,
+                        isSelected: false
+                    )
+                )
+            }
+        } else if let page = doc.page(at: idx) as? SegmentHighlightPage {
+            // Legacy single-region path: draw the focus rect alone.
             page.overlays = [
                 SegmentHighlightPage.Overlay(
                     segmentId: focusSegmentId,

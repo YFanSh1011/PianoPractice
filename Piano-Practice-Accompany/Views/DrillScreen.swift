@@ -186,7 +186,8 @@ struct DrillScreen: View {
                 let bounds = segment.bounds[currentRegionIndex]
                 FocusedPDFView(pdfFilename: piece.pdfFilename,
                                pageIndex: bounds.pageIndex,
-                               focusRect: bounds.rect)
+                               focusRect: bounds.rect,
+                               allRegions: segment.bounds)
                     .padding(.vertical, 16)
                     .padding(.horizontal, 16)
             }

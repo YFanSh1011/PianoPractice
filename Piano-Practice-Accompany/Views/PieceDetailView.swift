@@ -130,8 +130,12 @@ struct PieceDetailView: View {
                 Button {
                     showStartSession = true
                 } label: {
-                    Label("Start session", systemImage: "play.fill")
+                    Label("Start practice", systemImage: "play.fill")
+                        .labelStyle(.titleAndIcon)
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .tint(.ppAccent)
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
@@ -155,6 +159,7 @@ struct PieceDetailView: View {
                 exitAddingMode()
             } label: {
                 Label("Done adding", systemImage: "checkmark")
+                    .labelStyle(.titleAndIcon)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
@@ -163,7 +168,8 @@ struct PieceDetailView: View {
             Button {
                 enterAddingMode()
             } label: {
-                Label("Add section", systemImage: "plus")
+                Label("Add segment", systemImage: "plus")
+                    .labelStyle(.titleAndIcon)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)

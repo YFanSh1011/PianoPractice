@@ -8,7 +8,7 @@ struct ContentView: View {
             if let selectedId = state.selectedPieceId, state.piece(for: selectedId) != nil {
                 PieceDetailView(state: state, pieceId: selectedId)
             } else {
-                LibraryView(state: state)
+                HomeView(state: state)
             }
         }
         .fullScreenCover(item: $state.activeCover) { cover in

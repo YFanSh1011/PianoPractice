@@ -1,7 +1,85 @@
 # CLAUDE.md — project guardrails
 
-This file captures mistakes I've made more than once on this codebase and
-bug patterns that recur. Read it before reaching for these tools again.
+This file captures what this app is, what it isn't, and the mistakes I've
+made more than once on this codebase. Read it before reaching for these
+tools again, and especially before proposing any new feature or UI surface.
+
+## Product principles — what we're building
+
+The source-of-truth specs live in `resources/V1_Roadmap.md` and the
+`Piano Practice Log — *Addendum*` files beside it. The principles below
+are how to *apply* those specs when they don't answer a question directly.
+
+### 1. Practice-first: action before reflection — the guiding principle
+
+This app is a tool for **doing**, not **observing**. The dominant intent
+on every surface is "I want to practice now," not "show me stats."
+Whatever lets the user *act* (start a session, resume a piece, drill a
+segment, edit segmentation when needed) belongs above whatever lets them
+*reflect* (calendars, streaks, readiness, session history, charts).
+
+Apply this everywhere, not just at app launch:
+
+- **App home:** library grid and resume shortcut sit above the fold.
+  Stats scroll down, never modal. *Do not* greet the user with a wall of
+  charts.
+- **Piece surface:** landing is the piece dashboard with "Start session"
+  prominent — not edit mode, not a stats screen. Edit is deliberate entry,
+  deliberate exit.
+- **Session surface:** controls for what the user is doing right now
+  beat readouts of what they've already done.
+- **New features:** before adding any reflective surface (new chart,
+  new stat, new history view), ask: does this replace or compete with an
+  action affordance? If yes, move it below or cut it.
+
+Practice-first also means: don't gate action on reflection. The user
+should never have to dismiss a stats screen to start practicing, and
+never have to configure segments to begin a session (free practice is a
+valid mode).
+
+### 2. Three-surface discipline for a piece
+
+Every piece has exactly three surfaces: **Dashboard** (default, browse +
+inspect + launch), **Session** (active practice), **Edit** (segmentation).
+Dashboard is the landing; Edit is secondary, not a default. See
+`resources/Piano Practice Log — Piece Default View Revision (Addendum to v1 Spec).md`.
+
+### 3. Small surface area is a feature
+
+Every feature not built is one less thing to maintain, document, debug,
+or explain. When in doubt, don't add it. The v1 spec's **§12 non-goals**
+list is load-bearing — if a request contradicts it, surface the conflict
+before implementing. Non-goals that keep getting re-tempted: audio
+analysis, OMR, MusicXML, notation rendering, chord support, multi-device
+sync, accounts, monetization, cross-piece recommendations, charts beyond
+the existing calendar heatmap.
+
+Corollary: audio **recording** (for playback-only) is in scope per the
+session-audio addendum; audio **analysis** of any kind is not.
+
+### 4. Free, personal, focused
+
+This is not a business. No analytics, no crash SDKs, no feature flags,
+no staged rollouts, no marketing surfaces, no growth metrics, no
+onboarding coach-marks, no update nagging. The app is an honest tool;
+it does what it does and doesn't pretend to be more.
+
+### 5. Don't build what the spec didn't ask for
+
+Any feature not explicitly in the v1 spec or an addendum should be
+discussed before implementation. This prevents "the agent accidentally
+built a whole settings screen" situations. If the user asks for X and
+it contradicts or exceeds the spec, name the conflict — don't silently
+expand scope.
+
+### Applying the principles
+
+When designing any new UI or feature:
+
+- Where does the **action** live? Is it visible, tappable, one-step?
+- Where does the **reflection** live? Is it below the fold, behind a tap, or otherwise out of the way of action?
+- Is any new surface earning its complexity, or is it nice-to-have?
+- Does this respect a stated non-goal? If not, surface the conflict.
 
 ## Recurring mistakes
 
@@ -258,3 +336,23 @@ elsewhere, re-query with `state.segment(for: id)`.
   missing, the build fails; keep a minimal one around.
 - Current branch is `feature/v1-roadmap-rewrite`. The v1 spec is in
   `resources/V1_Roadmap.md`; addendums sit alongside it.
+
+## Re-exporting the app icon
+
+The icon is rendered from `AppIconView` (SwiftUI) and exported to PNGs
+via `AppIconExportTests` — no external tooling. To regenerate after a
+design tweak:
+
+```
+xcodebuild test \
+  -project Piano-Practice-Accompany.xcodeproj \
+  -scheme Piano-Practice-Accompany \
+  -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M4)' \
+  -only-testing:Piano-Practice-AccompanyTests/AppIconExportTests
+```
+
+The three PNGs (`AppIcon-paper-1024.png`, `AppIcon-dark-1024.png`,
+`AppIcon-tinted-1024.png`) land in
+`Piano-Practice-Accompany/Assets.xcassets/AppIcon.appiconset/`. The
+catalog `Contents.json` already references them by filename — re-running
+the tests just overwrites the bytes.

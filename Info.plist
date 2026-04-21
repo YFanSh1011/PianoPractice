@@ -4,5 +4,10 @@
 <dict>
     <key>NSMicrophoneUsageDescription</key>
     <string>Used to record your practice sessions for playback. Recordings stay on your device.</string>
+    <key>UILaunchScreen</key>
+    <dict>
+        <key>UIColorName</key>
+        <string>LaunchBackground</string>
+    </dict>
 </dict>
 </plist>

@@ -6,7 +6,9 @@ struct Piano_Practice_AccompanyApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(state: appState)
+            LaunchView {
+                ContentView(state: appState)
+            }
         }
     }
 }

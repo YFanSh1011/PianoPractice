@@ -1,60 +1,42 @@
 import SwiftUI
 
-struct GlobalProgressView: View {
-    @Bindable var state: AppState
+struct PracticeCalendarGrid: View {
+    let sessions: [Session]
 
-    private var recentSessions: [Session] {
-        state.sessions.sorted { $0.startedAt > $1.startedAt }.prefix(10).map { $0 }
+    private var days: [Date] {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        return (0..<30).map { cal.date(byAdding: .day, value: -$0, to: today)! }.reversed()
+    }
+
+    private func duration(on day: Date) -> Int {
+        let cal = Calendar.current
+        let total = sessions.filter { cal.isDate($0.startedAt, inSameDayAs: day) }
+            .reduce(0) { acc, s in acc + (s.durationSeconds ?? 0) }
+        return total
+    }
+
+    private func intensity(for day: Date) -> Double {
+        let sec = duration(on: day)
+        if sec == 0 { return 0 }
+        return min(1, Double(sec) / 3600.0)
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                calendarSection
-                activePiecesSection
-                recentSessionsSection
-            }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 20)
-        }
-        .navigationTitle("Progress")
-    }
-
-    private var calendarSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Last 30 days")
-                .font(.headline)
-            PracticeCalendarGrid(sessions: state.sessions)
-                .frame(height: 84)
-        }
-    }
-
-    private var activePiecesSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Pieces")
-                .font(.headline)
-            if state.pieces.isEmpty {
-                Text("No pieces yet").foregroundStyle(.secondary)
-            } else {
-                ForEach(state.pieces) { piece in
-                    PieceProgressRow(state: state, piece: piece)
-                }
+        let cols = [GridItem(.adaptive(minimum: 22, maximum: 28), spacing: 4)]
+        LazyVGrid(columns: cols, spacing: 4) {
+            ForEach(days, id: \.self) { day in
+                let level = intensity(for: day)
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(color(level: level))
+                    .frame(height: 22)
             }
         }
     }
 
-    private var recentSessionsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Recent sessions")
-                .font(.headline)
-            if recentSessions.isEmpty {
-                Text("No sessions logged yet").foregroundStyle(.secondary)
-            } else {
-                ForEach(recentSessions) { session in
-                    SessionRow(state: state, session: session)
-                }
-            }
-        }
+    private func color(level: Double) -> Color {
+        if level == 0 { return Color(.secondarySystemFill) }
+        return Color.accentColor.opacity(0.25 + level * 0.75)
     }
 }
 
@@ -185,46 +167,5 @@ struct SessionRow: View {
         let f = DateFormatter()
         f.dateFormat = "MMM d · h:mm a"
         return f.string(from: d)
-    }
-}
-
-struct PracticeCalendarGrid: View {
-    let sessions: [Session]
-
-    private var days: [Date] {
-        let cal = Calendar.current
-        let today = cal.startOfDay(for: Date())
-        return (0..<30).map { cal.date(byAdding: .day, value: -$0, to: today)! }.reversed()
-    }
-
-    private func duration(on day: Date) -> Int {
-        let cal = Calendar.current
-        let total = sessions.filter { cal.isDate($0.startedAt, inSameDayAs: day) }
-            .reduce(0) { acc, s in acc + (s.durationSeconds ?? 0) }
-        return total
-    }
-
-    private func intensity(for day: Date) -> Double {
-        let sec = duration(on: day)
-        if sec == 0 { return 0 }
-        // Cap at 60 minutes for full intensity
-        return min(1, Double(sec) / 3600.0)
-    }
-
-    var body: some View {
-        let cols = [GridItem(.adaptive(minimum: 22, maximum: 28), spacing: 4)]
-        LazyVGrid(columns: cols, spacing: 4) {
-            ForEach(days, id: \.self) { day in
-                let level = intensity(for: day)
-                RoundedRectangle(cornerRadius: 5)
-                    .fill(color(level: level))
-                    .frame(height: 22)
-            }
-        }
-    }
-
-    private func color(level: Double) -> Color {
-        if level == 0 { return Color(.secondarySystemFill) }
-        return Color.accentColor.opacity(0.25 + level * 0.75)
     }
 }

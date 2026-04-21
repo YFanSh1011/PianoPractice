@@ -107,6 +107,28 @@ final class PDFReaderContainerView: UIView {
         tapRecognizer = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         tapRecognizer.delegate = self
         addGestureRecognizer(tapRecognizer)
+
+        // PDFKit posts PDFViewDocumentChanged / PDFViewPageChanged /
+        // PDFViewScaleChanged when it (re)builds its internal view
+        // hierarchy. Re-apply our touch policy on those events so
+        // two-finger-pan survives rebuilds.
+        let nc = NotificationCenter.default
+        nc.addObserver(self,
+                       selector: #selector(pdfViewDidRebuild(_:)),
+                       name: .PDFViewDocumentChanged,
+                       object: pdfView)
+        nc.addObserver(self,
+                       selector: #selector(pdfViewDidRebuild(_:)),
+                       name: .PDFViewPageChanged,
+                       object: pdfView)
+        nc.addObserver(self,
+                       selector: #selector(pdfViewDidRebuild(_:)),
+                       name: .PDFViewScaleChanged,
+                       object: pdfView)
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
     func load(pdfFilename: String,
@@ -121,6 +143,13 @@ final class PDFReaderContainerView: UIView {
             // so PDFKit uses our SegmentHighlightPage class for each page.
             doc?.delegate = pageDelegate
             pdfView.document = doc
+            // PDFKit lazily builds its internal UIScrollView after the
+            // document is assigned — a synchronous applyScrollTouchPolicy()
+            // below can hit a scroll view that PDFKit is about to replace,
+            // so re-apply on the next run loop turn. See b7bbf16.
+            DispatchQueue.main.async { [weak self] in
+                self?.applyScrollTouchPolicy()
+            }
         }
         currentSegments = segments
         currentSelectedId = selectedSegmentId
@@ -132,7 +161,19 @@ final class PDFReaderContainerView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // Idempotent: just sets minimumNumberOfTouches on the current scroll
+        // view's pan recognizer. PDFKit may rebuild scroll internals on
+        // rotation / scale change, so re-apply on every layout pass.
         applyScrollTouchPolicy()
+    }
+
+    @objc private func pdfViewDidRebuild(_ note: Notification) {
+        // PDFKit can rebuild its internal scroll view on document / page /
+        // scale changes; re-apply on the next run loop turn so we catch the
+        // new scroll view after the rebuild settles.
+        DispatchQueue.main.async { [weak self] in
+            self?.applyScrollTouchPolicy()
+        }
     }
 
     private func applyScrollTouchPolicy() {

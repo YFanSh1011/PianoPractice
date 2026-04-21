@@ -66,6 +66,19 @@ struct DrillScreen: View {
         segment.effectiveBeatsPerMeasure(piece: piece)
     }
 
+    private var beatGrouping: [Int] {
+        // Segment-level override isn't exposed in v1.5, so grouping follows
+        // the piece. If the segment has a custom beatsPerMeasureOverride
+        // that disagrees with the piece numerator, fall back to the
+        // canonical default for that numerator so accent placement stays
+        // consistent with the visible dots.
+        if segment.beatsPerMeasureOverride != nil,
+           segment.beatsPerMeasureOverride != piece.beatsPerMeasure {
+            return Piece.defaultBeatGrouping(forBeatsPerMeasure: beatsPerMeasure)
+        }
+        return piece.resolvedBeatGrouping
+    }
+
     private var hasStarted: Bool {
         !repResults.isEmpty || timerActive || timeModeCompleted
     }
@@ -598,10 +611,19 @@ struct DrillScreen: View {
 
     private func startBeatPulse() {
         beatTask?.cancel()
+        currentBeat = 0
         beatTask = Task { @MainActor in
+            // Shared counter for the visual dot AND the audio click — no
+            // parallel scheduler on MetronomeService, so drift is
+            // impossible by construction.
+            var nextBeat = 0
             while !Task.isCancelled {
+                let beats = max(1, beatsPerMeasure)
+                let grouping = beatGrouping
+                currentBeat = nextBeat
+                metronome.playClick(atBeatIndex: nextBeat, grouping: grouping)
+                nextBeat = (nextBeat + 1) % beats
                 let interval = 60.0 / Double(max(30, tempo))
-                currentBeat = (currentBeat + 1) % beatsPerMeasure
                 do {
                     try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
                 } catch {

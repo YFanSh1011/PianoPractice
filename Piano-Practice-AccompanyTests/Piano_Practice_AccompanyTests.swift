@@ -189,6 +189,84 @@ struct PianoPracticeAccompanyTests {
         #expect(decoded.moduleIds.isEmpty)
     }
 
+    @Test func metronomeStrongBeatsForCommonMeters() {
+        // 4/4 with grouping [2, 2] — strong on 0 (beat 1) and 2 (beat 3).
+        #expect(MetronomeService.isStrongBeat(index: 0, grouping: [2, 2]))
+        #expect(!MetronomeService.isStrongBeat(index: 1, grouping: [2, 2]))
+        #expect(MetronomeService.isStrongBeat(index: 2, grouping: [2, 2]))
+        #expect(!MetronomeService.isStrongBeat(index: 3, grouping: [2, 2]))
+
+        // 3/4 with grouping [3] — strong on 0 only.
+        #expect(MetronomeService.isStrongBeat(index: 0, grouping: [3]))
+        #expect(!MetronomeService.isStrongBeat(index: 1, grouping: [3]))
+        #expect(!MetronomeService.isStrongBeat(index: 2, grouping: [3]))
+
+        // 6/8 grouping [3, 3] — strong on 0 and 3 (beats 1 and 4).
+        let sixEight = [3, 3]
+        #expect(MetronomeService.isStrongBeat(index: 0, grouping: sixEight))
+        #expect(!MetronomeService.isStrongBeat(index: 1, grouping: sixEight))
+        #expect(!MetronomeService.isStrongBeat(index: 2, grouping: sixEight))
+        #expect(MetronomeService.isStrongBeat(index: 3, grouping: sixEight))
+        #expect(!MetronomeService.isStrongBeat(index: 4, grouping: sixEight))
+        #expect(!MetronomeService.isStrongBeat(index: 5, grouping: sixEight))
+
+        // 5/4 with [3, 2] — strong on 0 and 3 (beats 1 and 4).
+        let fiveThreeTwo = [3, 2]
+        #expect(MetronomeService.isStrongBeat(index: 0, grouping: fiveThreeTwo))
+        #expect(!MetronomeService.isStrongBeat(index: 1, grouping: fiveThreeTwo))
+        #expect(!MetronomeService.isStrongBeat(index: 2, grouping: fiveThreeTwo))
+        #expect(MetronomeService.isStrongBeat(index: 3, grouping: fiveThreeTwo))
+        #expect(!MetronomeService.isStrongBeat(index: 4, grouping: fiveThreeTwo))
+
+        // 5/4 with [2, 3] — strong on 0 and 2 (beats 1 and 3).
+        let fiveTwoThree = [2, 3]
+        #expect(MetronomeService.isStrongBeat(index: 0, grouping: fiveTwoThree))
+        #expect(!MetronomeService.isStrongBeat(index: 1, grouping: fiveTwoThree))
+        #expect(MetronomeService.isStrongBeat(index: 2, grouping: fiveTwoThree))
+        #expect(!MetronomeService.isStrongBeat(index: 3, grouping: fiveTwoThree))
+        #expect(!MetronomeService.isStrongBeat(index: 4, grouping: fiveTwoThree))
+
+        // 11/8 with [3, 3, 3, 2] — strong on 0, 3, 6, 9.
+        let eleven = [3, 3, 3, 2]
+        let strong: Set<Int> = [0, 3, 6, 9]
+        for i in 0..<11 {
+            #expect(MetronomeService.isStrongBeat(index: i, grouping: eleven) == strong.contains(i))
+        }
+    }
+
+    @Test func pieceDefaultBeatGroupingMatchesSpec() {
+        #expect(Piece.defaultBeatGrouping(forBeatsPerMeasure: 2) == [2])
+        #expect(Piece.defaultBeatGrouping(forBeatsPerMeasure: 3) == [3])
+        #expect(Piece.defaultBeatGrouping(forBeatsPerMeasure: 4) == [2, 2])
+        #expect(Piece.defaultBeatGrouping(forBeatsPerMeasure: 5) == [3, 2])
+        #expect(Piece.defaultBeatGrouping(forBeatsPerMeasure: 6) == [3, 3])
+        #expect(Piece.defaultBeatGrouping(forBeatsPerMeasure: 7) == [4, 3])
+        #expect(Piece.defaultBeatGrouping(forBeatsPerMeasure: 9) == [3, 3, 3])
+        #expect(Piece.defaultBeatGrouping(forBeatsPerMeasure: 11) == [3, 3, 3, 2])
+        #expect(Piece.defaultBeatGrouping(forBeatsPerMeasure: 12) == [3, 3, 3, 3])
+    }
+
+    @Test func pieceResolvedBeatGroupingFallsBackWhenInvalid() {
+        var piece = Piece(name: "P", pdfFilename: "x.pdf", createdAt: Date())
+        piece.beatsPerMeasure = 4
+        // No custom grouping — uses default.
+        #expect(piece.resolvedBeatGrouping == [2, 2])
+
+        // Custom grouping that doesn't sum to 4 — rejected, falls back.
+        piece.beatGrouping = [3, 3]
+        #expect(piece.resolvedBeatGrouping == [2, 2])
+
+        // Valid custom grouping — respected.
+        piece.beatsPerMeasure = 5
+        piece.beatGrouping = [2, 3]
+        #expect(piece.resolvedBeatGrouping == [2, 3])
+
+        // Nil beatsPerMeasure — defaults to 4/4 with [2, 2].
+        let fresh = Piece(name: "Q", pdfFilename: "y.pdf", createdAt: Date())
+        #expect(fresh.resolvedBeatsPerMeasure == 4)
+        #expect(fresh.resolvedBeatGrouping == [2, 2])
+    }
+
     @Test func geometricSortOrdersByPageThenSystem() {
         let pieceId = UUID()
         let make: (Int, CGFloat, CGFloat) -> Segment = { page, x, y in

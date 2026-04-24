@@ -86,6 +86,11 @@ struct SessionControlsPanel: View {
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
+    private var isRecordingCapped: Bool {
+        state.audioRecorder.isRecording
+            && metronome.volume > MetronomeService.recordingCap
+    }
+
     private var metronomeVolumeSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Metronome volume")
@@ -108,6 +113,12 @@ struct SessionControlsPanel: View {
             .padding(.vertical, 8)
             .background(Color(.secondarySystemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 12))
+            if isRecordingCapped {
+                Text("Recording-capped — metronome quieter while recording")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 4)
+            }
         }
     }
 

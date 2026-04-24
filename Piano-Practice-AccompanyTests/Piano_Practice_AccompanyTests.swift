@@ -246,6 +246,64 @@ struct PianoPracticeAccompanyTests {
         #expect(Piece.defaultBeatGrouping(forBeatsPerMeasure: 12) == [3, 3, 3, 3])
     }
 
+    @Test func metronomeVolumePersistsAcrossInstances() {
+        // Use an isolated suite so the test doesn't touch the real
+        // `.standard` UserDefaults. Reset state before + after so reruns
+        // are hermetic.
+        let suiteName = "metronome-volume-persistence-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer {
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+        defaults.removeObject(forKey: MetronomeSettings.volumeDefaultsKey)
+
+        // Fresh-install behaviour: no stored key → fall back to the
+        // default (0.5), not the old 1.0.
+        let fresh = MetronomeSettings(defaults: defaults)
+        #expect(fresh.volume == MetronomeSettings.defaultVolume)
+        #expect(fresh.volume == 0.5)
+
+        // Simulate the user moving the slider to 0.8.
+        fresh.volume = 0.8
+
+        // A new instance reading the same defaults sees the persisted
+        // value — i.e. a relaunch would pick 0.8 back up.
+        let reopened = MetronomeSettings(defaults: defaults)
+        #expect(abs(reopened.volume - 0.8) < 0.0001)
+
+        // Out-of-range writes are clamped on persist.
+        reopened.volume = 1.5
+        #expect(reopened.volume == 1.0)
+        let clampedReopen = MetronomeSettings(defaults: defaults)
+        #expect(clampedReopen.volume == 1.0)
+
+        reopened.volume = -0.2
+        #expect(reopened.volume == 0.0)
+    }
+
+    @Test func metronomeEffectiveGainClampsWhileRecording() {
+        // Not recording → user volume comes through unchanged.
+        #expect(MetronomeService.effectiveGain(userVolume: 0.8, isRecording: false) == 0.8)
+        #expect(MetronomeService.effectiveGain(userVolume: 1.0, isRecording: false) == 1.0)
+        #expect(MetronomeService.effectiveGain(userVolume: 0.0, isRecording: false) == 0.0)
+
+        // Recording active → clamped to `recordingCap` (0.3) only when
+        // the user's volume exceeds it; lower values pass through.
+        #expect(MetronomeService.effectiveGain(userVolume: 0.8, isRecording: true)
+                == MetronomeService.recordingCap)
+        #expect(MetronomeService.effectiveGain(userVolume: 1.0, isRecording: true)
+                == MetronomeService.recordingCap)
+        #expect(MetronomeService.effectiveGain(userVolume: 0.3, isRecording: true) == 0.3)
+        #expect(MetronomeService.effectiveGain(userVolume: 0.1, isRecording: true) == 0.1)
+        // 0.0 stays near-silent — no hard mute is introduced, just pass-through.
+        #expect(MetronomeService.effectiveGain(userVolume: 0.0, isRecording: true) == 0.0)
+
+        // Out-of-range user input is bounded before the cap check.
+        #expect(MetronomeService.effectiveGain(userVolume: 1.5, isRecording: true)
+                == MetronomeService.recordingCap)
+        #expect(MetronomeService.effectiveGain(userVolume: -0.2, isRecording: true) == 0.0)
+    }
+
     @Test func pieceResolvedBeatGroupingFallsBackWhenInvalid() {
         var piece = Piece(name: "P", pdfFilename: "x.pdf", createdAt: Date())
         piece.beatsPerMeasure = 4

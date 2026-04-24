@@ -64,12 +64,25 @@ final class AudioRecordingService: NSObject {
         freeSpaceBytes() >= startSpaceThreshold
     }
 
+    /// Weak pointer to the active service instance so siblings that don't
+    /// own one (e.g. `MetronomeService`, which is constructed ad-hoc by
+    /// transient views) can react to `isRecording` without dependency
+    /// injection. AppState creates one instance at app start, which
+    /// registers itself here and deregisters on deinit.
+    static weak var current: AudioRecordingService?
+
     override init() {
         super.init()
+        if AudioRecordingService.current == nil {
+            AudioRecordingService.current = self
+        }
         registerNotifications()
     }
 
     deinit {
+        if AudioRecordingService.current === self {
+            AudioRecordingService.current = nil
+        }
         NotificationCenter.default.removeObserver(self)
     }
 

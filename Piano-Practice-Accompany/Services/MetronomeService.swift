@@ -5,14 +5,45 @@ import Observation
 /// Process-wide metronome settings exposed to any UI that needs to read
 /// or mutate them (e.g. the session controls volume slider). Lives at
 /// process scope so every `MetronomeService` instance reads the same
-/// source of truth; resets to defaults on cold launch.
+/// source of truth. Volume is persisted across launches via
+/// `UserDefaults` under `volumeDefaultsKey`, falling back to
+/// `defaultVolume` on a fresh install.
 @Observable
 final class MetronomeSettings {
     static let shared = MetronomeSettings()
+
+    /// UserDefaults key for persisted slider position.
+    static let volumeDefaultsKey = "metronome.volume"
+    /// Volume used on a fresh install — audible-but-unobtrusive so the
+    /// default doesn't bleed loudly into session recordings.
+    static let defaultVolume: Float = 0.5
+
     /// 0.0 → near-inaudible, 1.0 → full. No hard-mute — 0.0 is still a
-    /// tiny amount of signal so the knob never feels broken.
-    var volume: Float = 1.0
-    private init() {}
+    /// tiny amount of signal so the knob never feels broken. Slider UI
+    /// writes here; `MetronomeService` reads at render time (and may
+    /// clamp further if a recording is in progress).
+    var volume: Float {
+        didSet {
+            let clamped = max(0, min(1, volume))
+            if clamped != volume {
+                volume = clamped  // triggers didSet again; the next pass
+                return            // writes once and bails.
+            }
+            defaults.set(clamped, forKey: Self.volumeDefaultsKey)
+        }
+    }
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if defaults.object(forKey: Self.volumeDefaultsKey) != nil {
+            let stored = defaults.float(forKey: Self.volumeDefaultsKey)
+            self.volume = max(0, min(1, stored))
+        } else {
+            self.volume = Self.defaultVolume
+        }
+    }
 }
 
 /// Synthesized click-track. No bundled audio — the service generates two
@@ -25,6 +56,12 @@ final class MetronomeSettings {
 /// so the session-controls slider can drive it without owning an instance.
 @Observable
 final class MetronomeService {
+    /// Maximum effective output gain while a recording is active. Clamp
+    /// is applied at render time, NOT to the user-visible slider state,
+    /// so the metronome returns to `userVolume` on the first beat after
+    /// the recording ends.
+    static let recordingCap: Float = 0.3
+
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private var weakBuffer: AVAudioPCMBuffer?
@@ -34,6 +71,15 @@ final class MetronomeService {
     init() {
         prepareAudioSession()
         setupEngine()
+    }
+
+    /// Pure helper — given the user-set slider value and whether a
+    /// recording is active, returns the gain to apply at the mixer. Kept
+    /// `static` so unit tests can exercise the clamp without spinning up
+    /// an `AVAudioEngine`.
+    static func effectiveGain(userVolume: Float, isRecording: Bool) -> Float {
+        let bounded = max(0, min(1, userVolume))
+        return isRecording ? min(bounded, recordingCap) : bounded
     }
 
     private func prepareAudioSession() {
@@ -50,7 +96,10 @@ final class MetronomeService {
         let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: format)
-        engine.mainMixerNode.outputVolume = MetronomeSettings.shared.volume
+        engine.mainMixerNode.outputVolume = Self.effectiveGain(
+            userVolume: MetronomeSettings.shared.volume,
+            isRecording: AudioRecordingService.current?.isRecording ?? false
+        )
         weakBuffer = makeClickBuffer(format: format, frequency: 1200)
         strongBuffer = makeClickBuffer(format: format, frequency: 1800)
     }
@@ -112,10 +161,17 @@ final class MetronomeService {
     /// Plays one click. Strong beats get the accented buffer; everything
     /// else gets the weak buffer. Re-reads the process-wide volume each
     /// call so slider changes in `SessionControlsPanel` take effect on
-    /// the very next tick without the panel needing to poke this service.
+    /// the very next tick without the panel needing to poke this
+    /// service. While a recording is active the effective gain is
+    /// clamped to `recordingCap` — the slider state itself is
+    /// untouched, so the metronome returns to the user's volume on the
+    /// first beat after recording ends.
     func playClick(strong: Bool) {
         guard running else { return }
-        engine.mainMixerNode.outputVolume = max(0, min(1, MetronomeSettings.shared.volume))
+        engine.mainMixerNode.outputVolume = Self.effectiveGain(
+            userVolume: MetronomeSettings.shared.volume,
+            isRecording: AudioRecordingService.current?.isRecording ?? false
+        )
         let buffer = strong ? (strongBuffer ?? weakBuffer) : weakBuffer
         guard let buffer else { return }
         player.scheduleBuffer(buffer, at: nil, options: .interrupts, completionHandler: nil)

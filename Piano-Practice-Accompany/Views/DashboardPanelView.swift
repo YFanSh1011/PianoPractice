@@ -51,7 +51,7 @@ struct DashboardPanelView: View {
             .padding(.vertical, 20)
         }
         .background(Color.ppPaper)
-        .sheet(item: Binding(
+        .fullScreenCover(item: Binding(
             get: { reviewSessionId.map { PastSessionRef(id: $0) } },
             set: { reviewSessionId = $0?.id }
         )) { ref in

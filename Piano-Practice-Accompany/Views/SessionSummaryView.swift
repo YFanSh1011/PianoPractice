@@ -63,7 +63,7 @@ struct SessionSummaryView: View {
                     .padding(EdgeInsets(top: 32, leading: 40, bottom: 48, trailing: 40))
                 }
             }
-            .sheet(isPresented: $showReview) {
+            .fullScreenCover(isPresented: $showReview) {
                 SessionReviewView(state: state, sessionId: sessionId)
             }
             .navigationBarTitleDisplayMode(.inline)

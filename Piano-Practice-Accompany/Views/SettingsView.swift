@@ -140,7 +140,7 @@ struct AudioStorageView: View {
             }
         }
         .navigationTitle("Audio recordings")
-        .sheet(item: Binding(
+        .fullScreenCover(item: Binding(
             get: { reviewSessionId.map { ReviewRef(id: $0) } },
             set: { reviewSessionId = $0?.id }
         )) { ref in

@@ -25,6 +25,21 @@ struct SessionReviewView: View {
     @State private var isDragging = false
     @State private var dragTime: TimeInterval = 0
 
+    /// Currently-selected attempt (tapped bookmark). When non-nil, the
+    /// attempt detail card replaces the inline session summary. Clearing
+    /// it returns to the summary view.
+    @State private var selectedAttempt: Attempt?
+    /// All attempts in the cluster the user tapped, in chronological
+    /// order. Drives the next/prev chevrons on the detail card.
+    @State private var selectedClusterAttempts: [Attempt] = []
+    @State private var selectedClusterIndex: Int = 0
+    /// True while the current player sliceEnd was set for an attempt
+    /// (not a module band). "Continue past module boundary" is ignored
+    /// in this mode — attempt slices are always bounded per spec §6.
+    @State private var sliceIsAttemptScoped = false
+    /// Transient toast message (e.g. "No audio for this attempt").
+    @State private var toastMessage: String?
+
     private var session: Session? { state.session(for: sessionId) }
     private var recording: AudioRecording? { session?.audioRecording }
     private var modules: [SessionModule] { state.modules(for: sessionId) }
@@ -87,11 +102,16 @@ struct SessionReviewView: View {
                         } else {
                             readOnlyTimelineCard
                         }
-                        summaryCard
+                        if let selectedAttempt {
+                            attemptDetailCard(selectedAttempt)
+                        } else {
+                            summaryCard
+                        }
                         moduleListBlock
                     }
                     .padding(24)
                 }
+                toastOverlay
             }
             .navigationTitle("Session review")
             .navigationBarTitleDisplayMode(.inline)
@@ -294,6 +314,12 @@ struct SessionReviewView: View {
                 }
                 .tint(.ppAccent)
                 .onChange(of: continuePastModule) { _, newValue in
+                    // Attempt slices are always bounded per spec §6 —
+                    // the toggle doesn't apply while an attempt is
+                    // selected. It still flips its visual state so the
+                    // user can see their intent; it re-engages once
+                    // they return to the summary.
+                    if sliceIsAttemptScoped { return }
                     // Adjust the slice-end in place rather than
                     // restarting playback — avoids the reset-to-top race
                     // and preserves the user's current offset.
@@ -385,7 +411,6 @@ struct SessionReviewView: View {
 
     private func bookmarkDot(cluster: BookmarkCluster, stripHeight: CGFloat) -> some View {
         let fill = cluster.isInRecordedRange ? cluster.color : Color.ppTert
-        let isTappable = cluster.isInRecordedRange
         let y = stripHeight / 2
         return ZStack {
             Circle()
@@ -405,8 +430,11 @@ struct SessionReviewView: View {
         .position(x: cluster.size / 2, y: y)
         .frame(width: cluster.size, height: stripHeight)
         .onTapGesture {
-            guard isTappable else { return }
-            seekToAttempt(cluster.firstAttempt)
+            if cluster.isInRecordedRange {
+                selectCluster(cluster)
+            } else {
+                showToast("No audio for this attempt")
+            }
         }
     }
 
@@ -420,6 +448,9 @@ struct SessionReviewView: View {
         let color: Color
         let count: Int
         let firstAttempt: Attempt
+        /// All attempts in this cluster, chronologically. Used to drive
+        /// the next/prev chevrons on the detail card.
+        let attempts: [Attempt]
         let isInRecordedRange: Bool
     }
 
@@ -484,6 +515,7 @@ struct SessionReviewView: View {
             color: color,
             count: count,
             firstAttempt: first.attempt,
+            attempts: members.map { $0.attempt },
             isInRecordedRange: first.inRecorded
         )
     }
@@ -548,6 +580,12 @@ struct SessionReviewView: View {
                 guard hasAudio, player.duration > 0 else { return }
                 if !isDragging {
                     isDragging = true
+                    // Drag is explicit navigation — leave the attempt
+                    // detail and return to module-scoped behavior.
+                    selectedAttempt = nil
+                    selectedClusterAttempts = []
+                    selectedClusterIndex = 0
+                    sliceIsAttemptScoped = false
                     // Stop enforcing the old slice-end while scrubbing;
                     // re-applied on release based on where we land.
                     player.setSliceEnd(nil)
@@ -648,6 +686,13 @@ struct SessionReviewView: View {
     private func playModule(_ module: SessionModule) {
         guard hasAudio else { return }
         guard let band = moduleBands.first(where: { $0.module.id == module.id }) else { return }
+        // Tapping a module is explicit navigation — drop any attempt
+        // selection so the summary card returns and the slice is
+        // module-scoped (re-honoring the continue-past-module toggle).
+        selectedAttempt = nil
+        selectedClusterAttempts = []
+        selectedClusterIndex = 0
+        sliceIsAttemptScoped = false
         let sliceEnd: TimeInterval? = continuePastModule ? nil : band.offset + band.durationInAudio
         activeModuleId = module.id
         switch player.state {
@@ -680,6 +725,217 @@ struct SessionReviewView: View {
         updateActiveModule(forTime: safe)
         // Seek-and-respect-play-state (spec §5): do NOT auto-start
         // playback if we were paused. Just reposition.
+    }
+
+    // MARK: - Attempt selection + bounded per-attempt playback
+
+    /// Rep-mode attempts don't carry `durationSeconds`. When we can't
+    /// read one, fall back to this window so attempt slices are still
+    /// bounded and the player stops on its own.
+    private static let attemptFallbackDuration: TimeInterval = 10
+
+    private func selectCluster(_ cluster: BookmarkCluster) {
+        guard !cluster.attempts.isEmpty else { return }
+        selectedClusterAttempts = cluster.attempts
+        selectedClusterIndex = 0
+        let first = cluster.attempts[0]
+        selectedAttempt = first
+        playAttemptSlice(first)
+    }
+
+    private func stepCluster(delta: Int) {
+        let next = selectedClusterIndex + delta
+        guard next >= 0, next < selectedClusterAttempts.count else { return }
+        selectedClusterIndex = next
+        let attempt = selectedClusterAttempts[next]
+        selectedAttempt = attempt
+        playAttemptSlice(attempt)
+    }
+
+    private func clearSelection() {
+        selectedAttempt = nil
+        selectedClusterAttempts = []
+        selectedClusterIndex = 0
+        sliceIsAttemptScoped = false
+        // Restore a sensible module-scoped slice end so the next module
+        // boundary still stops playback unless the user opted out.
+        if continuePastModule {
+            player.setSliceEnd(nil)
+        } else if let activeId = activeModuleId,
+                  let band = moduleBands.first(where: { $0.module.id == activeId }) {
+            player.setSliceEnd(band.offset + band.durationInAudio)
+        } else {
+            player.setSliceEnd(nil)
+        }
+    }
+
+    /// Seek the player to the attempt's start offset and bound the slice
+    /// to `offset + durationSeconds` (falling back to 10s for rep-mode
+    /// attempts that don't carry a duration). Respects play state — if
+    /// the player was playing, it continues from the new offset; if
+    /// paused or idle, it stays put until the user taps play.
+    private func playAttemptSlice(_ attempt: Attempt) {
+        guard hasAudio, player.duration > 0 else { return }
+        let offset = max(0, attempt.startedAt.timeIntervalSince(timelineAnchor))
+        let safeOffset = min(offset, player.duration)
+        let dur: TimeInterval = {
+            if let d = attempt.durationSeconds, d > 0 { return TimeInterval(d) }
+            return Self.attemptFallbackDuration
+        }()
+        let sliceEnd = min(safeOffset + max(1, dur), player.duration)
+        sliceIsAttemptScoped = true
+        player.seek(to: safeOffset, slice: .some(sliceEnd))
+        updateActiveModule(forTime: safeOffset)
+    }
+
+    private func showToast(_ message: String) {
+        toastMessage = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if toastMessage == message { toastMessage = nil }
+        }
+    }
+
+    // MARK: - Attempt detail card
+
+    private func attemptDetailCard(_ attempt: Attempt) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Text("Attempt").ppSectionLabel()
+                    Spacer()
+                    Button {
+                        clearSelection()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left")
+                            Text("Back to summary")
+                        }
+                        .font(PPFont.small)
+                        .foregroundStyle(Color.ppAccent)
+                    }
+                    .buttonStyle(.plain)
+                }
+                if selectedClusterAttempts.count > 1 {
+                    HStack(spacing: 10) {
+                        Button { stepCluster(delta: -1) } label: {
+                            Image(systemName: "chevron.left.circle.fill")
+                                .font(.system(size: 20))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(selectedClusterIndex == 0)
+                        .opacity(selectedClusterIndex == 0 ? 0.3 : 1)
+                        Text("\(selectedClusterIndex + 1) of \(selectedClusterAttempts.count)")
+                            .font(PPFont.mono(11))
+                            .foregroundStyle(Color.ppMuted)
+                        Button { stepCluster(delta: 1) } label: {
+                            Image(systemName: "chevron.right.circle.fill")
+                                .font(.system(size: 20))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(selectedClusterIndex == selectedClusterAttempts.count - 1)
+                        .opacity(selectedClusterIndex == selectedClusterAttempts.count - 1 ? 0.3 : 1)
+                        Spacer()
+                    }
+                }
+                HStack(spacing: 10) {
+                    outcomePill(for: attempt)
+                    Text("\(attempt.tempo) bpm")
+                        .font(PPFont.mono(12, weight: .medium))
+                        .foregroundStyle(Color.ppInk)
+                    Spacer()
+                    Text(timeString(attempt.startedAt))
+                        .font(PPFont.mono(11.5))
+                        .foregroundStyle(Color.ppMuted)
+                }
+                HStack(spacing: 12) {
+                    if let moduleId = attempt.moduleId,
+                       let module = modules.first(where: { $0.id == moduleId }) {
+                        HStack(spacing: 6) {
+                            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                .fill(module.kind.ppColor)
+                                .frame(width: 3, height: 14)
+                            Text(module.kind.label)
+                                .font(PPFont.small)
+                                .foregroundStyle(Color.ppInk2)
+                        }
+                    }
+                    if let seg = state.segment(for: attempt.segmentId) {
+                        Text(seg.name)
+                            .font(PPFont.small)
+                            .foregroundStyle(Color.ppInk2)
+                    }
+                    Spacer()
+                }
+                if attempt.mode == .rep, let reps = attempt.repResults, !reps.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Reps").ppSectionLabel()
+                        HStack(spacing: 5) {
+                            ForEach(Array(reps.enumerated()), id: \.offset) { _, r in
+                                Circle()
+                                    .fill(color(forRep: r))
+                                    .frame(width: 8, height: 8)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func outcomePill(for attempt: Attempt) -> some View {
+        let (label, color): (String, Color) = {
+            switch outcomeCategory(for: attempt) {
+            case .clean: return ("Clean", .ppClean)
+            case .rough: return ("Rough", .ppRough)
+            case .mixed: return ("Mixed", .ppMixed)
+            case .none:  return ("—", .ppTert)
+            }
+        }()
+        return HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(label)
+                .font(PPFont.small)
+                .foregroundStyle(Color.ppInk)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 24)
+        .background(Color.ppPaper2)
+        .overlay(Capsule().strokeBorder(Color.ppLine, lineWidth: 1))
+        .clipShape(Capsule())
+    }
+
+    private func color(forRep r: AttemptResult) -> Color {
+        switch r {
+        case .clean, .solid:       return .ppClean
+        case .rough, .roughOverall: return .ppRough
+        case .mixed:               return .ppMixed
+        }
+    }
+
+    private func timeString(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "h:mm a"
+        return f.string(from: d)
+    }
+
+    private var toastOverlay: some View {
+        VStack {
+            if let toastMessage {
+                Text(toastMessage)
+                    .font(PPFont.small)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.ppInk.opacity(0.9))
+                    .clipShape(Capsule())
+                    .padding(.top, 8)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+            Spacer()
+        }
+        .animation(.easeInOut(duration: 0.2), value: toastMessage)
+        .allowsHitTesting(false)
     }
 
     // MARK: - Read-only / deleted states

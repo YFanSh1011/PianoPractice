@@ -9,6 +9,14 @@ enum RecommendationEngine {
         return 120
     }
 
+    /// Rep-mode "bump" target: next tempo the segment should practice at after
+    /// a fully-clean set. Capped at the piece's final target so we never
+    /// overshoot. Shared between the prompt's displayed value and the
+    /// persistence path in `DrillScreen.save(with:)` so they cannot diverge.
+    static func bumpedTempo(for segment: Segment, currentTempo: Int, piece: Piece?) -> Int {
+        min(pieceFinalTempo(for: segment, piece: piece), currentTempo + 5)
+    }
+
     /// Rule 2. Returns updated segment after adjusting currentTempo.
     static func applyTempoProgression(segment inSegment: Segment, attempt: Attempt, piece: Piece?) -> Segment {
         var segment = inSegment

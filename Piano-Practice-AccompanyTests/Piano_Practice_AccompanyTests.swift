@@ -36,6 +36,47 @@ struct PianoPracticeAccompanyTests {
         #expect(updated.currentTempo == 85)
     }
 
+    @Test func bumpedTempoAdvancesByFiveUntilCapped() {
+        let piece = Piece(name: "P", pdfFilename: "x.pdf", targetTempo: 120, createdAt: Date())
+        let segment = Segment(
+            pieceId: piece.id,
+            bounds: [SegmentBounds(pageIndex: 0, rect: .init(x: 0, y: 0, width: 100, height: 50))],
+            name: "Bars 1-4",
+            targetTempo: 80,
+            finalTargetTempo: 120,
+            currentTempo: 80,
+            createdAt: Date()
+        )
+        #expect(RecommendationEngine.bumpedTempo(for: segment, currentTempo: 80, piece: piece) == 85)
+        #expect(RecommendationEngine.bumpedTempo(for: segment, currentTempo: 118, piece: piece) == 120)
+        #expect(RecommendationEngine.bumpedTempo(for: segment, currentTempo: 120, piece: piece) == 120)
+    }
+
+    @Test func bumpChoicePersistsTempoOnSegment() {
+        let state = AppState(skipLoad: true)
+        let piece = Piece(name: "P", pdfFilename: "x.pdf", targetTempo: 120, createdAt: Date())
+        state.addPiece(piece)
+        var segment = Segment(
+            pieceId: piece.id,
+            bounds: [SegmentBounds(pageIndex: 0, rect: .init(x: 0, y: 0, width: 100, height: 50))],
+            name: "Bars 1-4",
+            targetTempo: 80,
+            finalTargetTempo: 120,
+            currentTempo: 90,
+            createdAt: Date()
+        )
+        state.addSegment(segment)
+        guard var fresh = state.segment(for: segment.id) else {
+            Issue.record("segment not found after add")
+            return
+        }
+        fresh.currentTempo = RecommendationEngine.bumpedTempo(
+            for: fresh, currentTempo: fresh.currentTempo, piece: piece
+        )
+        state.updateSegment(fresh)
+        #expect(state.segment(for: segment.id)?.currentTempo == 95)
+    }
+
     @Test func tempoProgressionRegressesOnRoughAttempt() {
         let piece = Piece(name: "P", pdfFilename: "x.pdf", targetTempo: 120, createdAt: Date())
         let segment = Segment(

@@ -591,9 +591,8 @@ struct DrillScreen: View {
         if result == .clean {
             flashCounter.toggle()
             if consecutiveClean >= totalReps {
-                let suggested = min(
-                    RecommendationEngine.pieceFinalTempo(for: segment, piece: piece),
-                    tempo + 5
+                let suggested = RecommendationEngine.bumpedTempo(
+                    for: segment, currentTempo: tempo, piece: piece
                 )
                 completionPrompt = CompletionPrompt(suggestedNext: suggested)
             }
@@ -610,7 +609,16 @@ struct DrillScreen: View {
             repResults: repResults,
             consecutiveCleanCount: consecutiveClean
         )
-        _ = choice
+        // Persist the user's tempo-advancement choice BEFORE onFinished so any
+        // listener that re-reads the segment sees the new tempo. .hold and
+        // .doneForToday leave the tempo unchanged.
+        if choice == .bump,
+           var fresh = state.segment(for: segment.id) {
+            fresh.currentTempo = RecommendationEngine.bumpedTempo(
+                for: fresh, currentTempo: fresh.currentTempo, piece: piece
+            )
+            state.updateSegment(fresh)
+        }
         onFinished(attempt)
     }
 

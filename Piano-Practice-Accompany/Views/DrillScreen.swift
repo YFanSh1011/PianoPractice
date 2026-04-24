@@ -30,6 +30,8 @@ struct DrillScreen: View {
     @State private var beatTask: Task<Void, Never>?
     @State private var currentBeat: Int = 0
 
+    @State private var showResetTempoConfirm = false
+
     init(state: AppState,
          segment: Segment,
          piece: Piece,
@@ -403,6 +405,10 @@ struct DrillScreen: View {
                         .foregroundStyle(Color.ppMuted)
                 }
                 metronomeDots
+                // Stepper row. When hasStarted, the buttons stay disabled
+                // (data-integrity guard — don't mix tempos mid-set), and a
+                // transparent overlay captures taps to surface the reset
+                // affordance.
                 HStack(spacing: 8) {
                     lightStepper(system: "minus") {
                         tempo = max(40, tempo - 5)
@@ -414,10 +420,42 @@ struct DrillScreen: View {
                     }
                     .disabled(hasStarted)
                 }
+                .overlay {
+                    if hasStarted {
+                        // Eat taps over the whole stepper row so the user
+                        // lands on the confirmation instead of hitting
+                        // greyed, unresponsive buttons.
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { showResetTempoConfirm = true }
+                            .accessibilityLabel("Tempo locked. Tap to reset set and change tempo.")
+                            .accessibilityAddTraits(.isButton)
+                    }
+                }
+                if hasStarted {
+                    Button {
+                        showResetTempoConfirm = true
+                    } label: {
+                        Text("Locked — tap to reset set")
+                            .font(PPFont.small)
+                            .foregroundStyle(Color.ppMuted)
+                    }
+                    .buttonStyle(.plain)
+                }
                 Text("Target \(segment.targetTempo) · Final \(RecommendationEngine.pieceFinalTempo(for: segment, piece: piece)) bpm")
                     .font(PPFont.mono(11))
                     .foregroundStyle(Color.ppMuted)
             }
+        }
+        .confirmationDialog("Reset set and change tempo?",
+                            isPresented: $showResetTempoConfirm,
+                            titleVisibility: .visible) {
+            Button("Reset", role: .destructive) {
+                resetSet()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Clears pending reps and stops the running timer. No attempt is saved.")
         }
     }
 
@@ -601,6 +639,19 @@ struct DrillScreen: View {
                 timerActive = false
             }
         }
+    }
+
+    /// User-initiated reset triggered from the locked tempo controls.
+    /// Returns the drill to the "before first rep" state so the user can
+    /// pick a different tempo. No `Attempt` is saved.
+    private func resetSet() {
+        timer?.invalidate()
+        timer = nil
+        timerActive = false
+        timeModeCompleted = false
+        timerRemaining = segment.timeModeDurationSeconds
+        repResults.removeAll()
+        startedAt = Date()
     }
 
     private func formatTime(_ seconds: Int) -> String {
